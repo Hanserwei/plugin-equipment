@@ -81,7 +81,11 @@ tasks.register('verifyPluginArchive') {
                 }
             }
 
-            def ui = new JsonSlurper().parseText(readText('ui/ui-plugin.json'))
+            def manifestText = readText('console/ui-plugin.json')
+            if (readText('ui/ui-plugin.json') != manifestText) {
+                throw new GradleException('Console and UI manifests differ')
+            }
+            def ui = new JsonSlurper().parseText(manifestText)
             if (ui.format != 'esm' || ui.keySet() != (['format', 'entry', 'style'] as Set)) {
                 throw new GradleException('Invalid Halo ESM manifest')
             }
@@ -91,16 +95,20 @@ tasks.register('verifyPluginArchive') {
                     || path.contains('..') || !path.endsWith(extension)) {
                     throw new GradleException("Invalid ESM ${key}: ${path}")
                 }
+                requireFile('console/' + path.substring(2))
                 requireFile('ui/' + path.substring(2))
             }
             // Lazy Vue routes load chunks that are absent from ui-plugin.json.
             def dist = bundle.get().asFile
             dist.eachFileRecurse(groovy.io.FileType.FILES) { file ->
                 def relative = dist.toPath().relativize(file.toPath()).toString().replace(File.separator, '/')
-                def entry = requireFile('ui/' + relative)
-                archive.getInputStream(entry).withCloseable { input ->
-                    if (!Arrays.equals(input.bytes, file.bytes)) {
-                        throw new GradleException("Stale UI asset: ${relative}")
+                def expected = file.bytes
+                ['ui', 'console'].each { location ->
+                    def entry = requireFile("${location}/${relative}")
+                    archive.getInputStream(entry).withCloseable { input ->
+                        if (!Arrays.equals(input.bytes, expected)) {
+                            throw new GradleException("Stale UI asset: ${entry.name}")
+                        }
                     }
                 }
             }

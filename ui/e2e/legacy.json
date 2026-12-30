@@ -1,0 +1,88 @@
+{
+  "groups": [
+    {
+      "metadata": {
+        "name": "daily",
+        "labels": { "usage": "personal" },
+        "annotations": { "example.com/note": "保留" },
+        "finalizers": ["example.com/keep"]
+      },
+      "spec": { "displayName": "日常", "description": "旧分组", "priority": 8 },
+      "status": { "equipmentCount": 99 }
+    },
+    {
+      "metadata": { "name": "desk" },
+      "spec": { "displayName": "桌面", "priority": -3 }
+    },
+    {
+      "metadata": { "name": "audio" },
+      "spec": { "displayName": "音频", "priority": 0 },
+      "status": {}
+    },
+    {
+      "metadata": { "name": "travel" },
+      "spec": { "displayName": "出行" }
+    },
+    {
+      "metadata": { "name": "empty" },
+      "spec": { "displayName": "空分组", "priority": 10 }
+    }
+  ],
+  "items": [
+    {
+      "metadata": {
+        "name": "pc",
+        "labels": { "model": "desktop" },
+        "annotations": { "example.com/note": "自组主机" }
+      },
+      "spec": {
+        "displayName": "工作站",
+        "specification": "主力电脑",
+        "description": "第一行\n第二行",
+        "cover": "/plugins/han-equipment/assets/logo.svg",
+        "deviceType": "desktop",
+        "status": "in-use",
+        "featured": true,
+        "attributes": [
+          { "label": "磁盘", "value": "1 TB" },
+          { "label": "磁盘", "value": "2 TB\nNVMe" }
+        ],
+        "url": "https://example.com/pc",
+        "priority": -1,
+        "groupName": "desk"
+      }
+    },
+    {
+      "metadata": { "name": "display" },
+      "spec": {
+        "displayName": "显示器",
+        "description": "<em>原样文本</em>",
+        "deviceType": "peripheral",
+        "featured": false,
+        "priority": 0,
+        "groupName": "desk",
+        "cover": "data:image/svg+xml,invalid",
+        "url": "javascript:void(0)"
+      }
+    },
+    {
+      "metadata": { "name": "radio" },
+      "spec": { "displayName": "收音机", "groupName": "audio" }
+    },
+    {
+      "metadata": { "name": "camera" },
+      "spec": { "displayName": "相机", "groupName": "travel", "url": "/archives/trip" }
+    },
+    {
+      "metadata": { "name": "phone" },
+      "spec": {
+        "displayName": "手机",
+        "deviceType": "phone",
+        "status": "standby",
+        "groupName": "daily",
+        "cover": "//example.com/phone.jpg",
+        "url": "data:text/plain,invalid"
+      }
+    }
+  ]
+}

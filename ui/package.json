@@ -10,7 +10,7 @@
     "build": "pnpm run type-check && pnpm run build-only",
     "build-only": "rsbuild build",
     "dev": "rsbuild build --watch --env-mode=development",
-    "lint": "oxlint src",
+    "lint": "oxlint src e2e",
     "prettier": "prettier --write src/",
     "test:unit": "vitest run",
     "type-check": "vue-tsc --build"
@@ -51,6 +51,7 @@
     "@vue/tsconfig": "^0.9.1",
     "jsdom": "^30.0.1",
     "oxlint": "^1.81.0",
+    "playwright": "1.66.1",
     "prettier": "^3.9.6",
     "typescript": "~6.0.3",
     "unocss": "^66.10.0",

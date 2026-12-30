@@ -35,7 +35,7 @@ tasks.register('pnpmCheck', PnpmTask) {
 
 tasks.register('pnpmLint', PnpmTask) {
     group = 'verification'
-    description = 'Lint the Console extension'
+    description = 'Lint the Console extension and migration test'
     args = ['lint']
     dependsOn tasks.named('pnpmInstall')
 }

@@ -39,8 +39,11 @@ tasks.named('test') {
 
 tasks.named('processResources') {
     dependsOn ':ui:assemble'
-    from(project(':ui').layout.buildDirectory.dir('dist')) {
-        into 'ui'
+    // Halo 2.28 prefers ui/. Keep 2.0.0's console/ paths usable, including lazy chunks.
+    ['ui', 'console'].each { location ->
+        from(project(':ui').layout.buildDirectory.dir('dist')) {
+            into location
+        }
     }
 }
 
