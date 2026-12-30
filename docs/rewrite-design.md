@@ -1,6 +1,6 @@
 # han-equipment 重写设计
 
-**目标运行环境为 Halo 2.28.1。** Phase 2 在 Phase 1 的资源契约上增加分组协调器、写入校验、索引和按需加载。Phase 3 重写控制台列表和主题样式，沿用 Phase 2 的查询和资源写入端点。构建版本沿用 `2.1.0-alpha.1`。启用插件将回填分组计数和 Finalizer，删除分组会异步删除其中的装备。升级前请备份两类资源和配置。
+**目标运行环境为 Halo 2.28.1。** Phase 2 在 Phase 1 的资源契约上增加分组协调器、写入校验、索引和按需加载。Phase 3 重写控制台列表和主题样式，沿用 Phase 2 的查询和资源写入端点。Phase 4 用真实的 Halo 实例验证从 2.0.0 升级到 `2.1.0`。启用插件将回填分组计数和 Finalizer，删除分组会异步删除其中的装备。升级前请备份两类资源和配置。
 
 ## 1. 不变的契约
 
@@ -109,7 +109,8 @@ Flux<EquipmentGroupVo> groupBy();
 ## 6. 权限、构建与验收
 
 - 匿名角色只对公开分组授予 `get/list`。查看角色授予 `plugin:han-equipment:view`，管理角色依赖查看角色并授予 `plugin:han-equipment:manage`。三个 Role 都有说明。Console 通过 `utils.permission.has` 控制编辑弹窗、附件新增、勾选、移动、删除和两类拖拽。权限决定由 Halo 执行。
-- `ui/` 使用 Halo 2.28.0 套件、Vue 3 和 Rsbuild，ESM 清单位于 JAR 的 `ui/ui-plugin.json`。UnoCSS 挂载语义色映射，关闭全局预设样式，组件 CSS 引用 `--ui-color-*`，随宿主色彩方案变化。中英文文案位于 `ui/src/locales/`，跟随 Halo 组件库语言。公开主题 CSS 独立于 Console 运行，颜色、间距和圆角可用 `--han-eq-*` 覆盖。`static/equipment-icons.svg` 是两端共用的设备图标集。
+- `ui/` 使用 Halo 2.28.0 套件、Vue 3 和 Rsbuild，JAR 中的 `ui/ui-plugin.json` 和兼容路径 `console/ui-plugin.json` 及其入口、样式、分块均来自同一份构建产物，归档检查逐个比对。UnoCSS 挂载语义色映射，关闭全局预设样式，组件 CSS 引用 `--ui-color-*`，随宿主色彩方案变化。中英文文案位于 `ui/src/locales/`，跟随 Halo 组件库语言。公开主题 CSS 独立于 Console 运行，颜色、间距和圆角可用 `--han-eq-*` 覆盖。`static/equipment-icons.svg` 是两端共用的设备图标集。
 - `ui/src/api/equipment.ts` 管理类型化查询、资源写入、分页读取和重排。`api/queries.ts` 统一管理 Vue Query 键、删除轮询和缓存失效。编辑装备仅更新装备查询，新建、移组与批量删除同时使分组计数失效。关闭弹窗不会再次刷新。清单格式和导入行为见 [README](../README.md#控制台)。
 - 构建和发布检查见 [README](../README.md)。测试覆盖旧 JSON 回读、GVK、索引注册、计数和级联、写入与补丁校验、OpenAPI 参数、主题片段、按需分页、1,001 条成员、角色边界、表单与归档。示例记录见 [desktop.json](examples/desktop.json)。
-- 后续隔离验收使用脱敏备份，比较升级前后两类资源的数量、名称、关联和参数顺序。分开验证匿名、查看、管理角色，主题覆盖与回退、亮暗切换、删除中断重试、并发移组、同名重建、插件重启和回滚。生产发布前保留原 JAR、两类资源和配置的可恢复备份，避免以卸载重装执行升级。
+- [迁移回归](../ui/e2e/migration.mjs)在独立 Halo 2.28.1 实例安装 2.0.0，写入五组历史数据并升级。用标准资源 API 对比完整装备、分组字段和元数据，检查计数回填与重新启用。在空组中新增装备后，对照 Console、公开 API 和匿名页面，验证暗色模式与链接过滤。通过标准 API 删除含两件装备的分组，等待父组与成员回收并逐条核对其他资源。
+- 站点验收可用脱敏备份进一步验证自定义主题、角色配置、并发移组和回滚。生产发布前保留原 JAR、两类资源和配置的可恢复备份，避免以卸载重装执行升级。

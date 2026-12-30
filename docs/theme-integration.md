@@ -1,77 +1,68 @@
-# Hanlo 装备页适配指南
+# han-equipment 主题适配指南
 
-`han-equipment` 2.0.0 要求 **Halo 2.26.0 或更新版本**。本文说明主题接入方式；插件不会自动修改主题源码。
+适用于 **han-equipment 2.1.0**，需要 **Halo 2.28.0+**。访问 `/equipments` 或 `/equipments/page/{page}` 时，Halo 优先使用当前主题的 `equipments.html`，未提供时回退到插件内置模板。插件不会修改主题文件。
 
-## 为什么主题需要适配
+## 从 2.0.0 升级时请核对一次分组顺序
 
-插件通过 `EquipmentRouter` 注册 `/equipments`。Halo 优先使用当前主题的 `equipments.html`，主题未提供时才使用插件内置页面。
+**2.1.0 修复了前台分组排序与 Console 相反的 Bug。** 2.0.0 的控制台拖动排序从 0 开始写入优先级，主题却按降序读取分组。现在控制台、Finder、公开 API 和内置页面共用以下默认顺序。
 
-Hanlo 当前已复用插件卡片。旧版本主题仍将可用性检查、CSS 地址和模板片段写为 `equipment`，而独立插件 ID 为 `han-equipment`；这会使页面误判插件未启用，或找不到样式和片段。需要同时修正这些引用，不能只改其中一处。
+1. `spec.priority` 升序，缺省按 0，负数仍保留。
+2. 同优先级按 `metadata.creationTimestamp` 降序，新建的分组在前。
+3. 创建时间也相同时按 `metadata.name` 升序，跨页顺序稳定。
 
-在 Hanlo 主题根目录编辑 `src/equipments.html`。
+例如分组 A、B、C 的优先级分别为 0、1、2。原来前台显示 C、B、A，升级后显示 A、B、C。**升级不会重写优先级**，组内装备仍按升序展示。内置模板仅展示包含未删除装备的分组，空组仍可在 Console 维护。
 
-修改 `src/` 源文件，再通过主题构建生成 `templates/`；不要只修改生成目录。
+请打开 Console 的「Han 装备」和访客页面 `/equipments` 对照一次。如果主题曾使用 `reverse()`、降序比较器或 CSS 反向布局来抵消旧行为，请移除这些处理，按 `groups` 原序遍历。希望保留旧页面顺序时，在 Console 拖动分组并刷新前台确认即可。无需重新导入数据或批量取反优先级。
 
-## 接入方式：使用独立插件命名空间
+## 复用卡片与样式
 
-主题继续负责原来的导航、横幅、页面外壳和页脚。插件提供装备卡片与样式，无需复制一套配置展示代码到主题。
+主题可以保留自己的导航、横幅和页脚。以 Hanlo 为例，在 `src/equipments.html` 修改源模板，然后通过主题的 `pnpm build` 生成 `templates/equipments.html`。如果主题曾使用独立的 `equipment` 插件，请同步检查可用性判断、片段、静态资源路径和 Finder。两个插件共用页面路由，数据空间独立。
 
-### 1. 在 head 片段引入卡片样式
-
-打开 `src/equipments.html`，在现有 `<th:block th:fragment="head">` 内增加：
+### 在 head 中加载样式
 
 ```html
-<link rel="stylesheet"
-      th:href="@{/plugins/han-equipment/assets/static/equipment.css(v='2.0.0')}">
+<th:block th:if="${pluginFinder.available('han-equipment', '>=2.1.0')}">
+  <th:block th:replace="~{plugin:han-equipment:modules/style}"></th:block>
+</th:block>
 ```
 
-原有 Open Graph 片段继续保留。`v` 用于更新缓存；以后插件样式更新时同步改为对应版本。
+也可直接引用 `/plugins/han-equipment/assets/static/equipment.css?v=2.1.0`，升级时同步更新缓存版本。设备图标来自 `/plugins/han-equipment/assets/static/equipment-icons.svg`，请确保主题代理或缓存规则允许读取这两个文件。
 
-样式只针对 `.equipment-showcase` 及带有 `equipment-` 前缀的元素，读取 Hanlo 的 `--heo-card-bg`、`--heo-fontcolor`、`--heo-secondtext`、`--heo-main` 等变量。深色模式支持 `data-theme="dark"` 等常见标记。
-
-### 2. 引入插件卡片并检查可用性
-
-卡片片段的解析应位于可用性判断的内部，避免禁用插件后仍解析不存在的插件模板：
+### 在正文中渲染分组
 
 ```html
-<th:block th:if="${pluginFinder.available('han-equipment', '>=2.0.0')}">
+<th:block th:if="${pluginFinder.available('han-equipment', '>=2.1.0')}">
   <th:block th:replace="~{plugin:han-equipment:modules/equipment :: list(groups=${groups})}"></th:block>
 </th:block>
 ```
 
-这个片段消费 `/equipments` 路由已提供的 `groups`，不需要增加浏览器 API 请求或 JavaScript。
+将 `th:replace` 放在可用性判断里面，防止插件停用时仍解析片段。已接入 2.0.0 的主题可继续使用原片段路径。只使用两个版本均支持的功能时，可沿用 `>=2.0.0` 的判断。
 
-替换后的页面主体位置如下，原有页面布局保持自己的写法即可：
+### 亮暗模式
 
-```html
-<div id="page">
-    <!-- 保留原来的 macro/author-content 横幅 -->
-    <div th:replace="~{macro/author-content :: author-content(
-        background=${theme.config.equipment.backgroundImg},
-        smallTitle=${theme.config.equipment.smallTitle},
-        bigTitle=${theme.config.equipment.bigTitle},
-        detail=${theme.config.equipment.detail},
-        buttonUrl='',
-        buttonTitle='')}"></div>
+没有主题标记时，样式跟随系统的 `prefers-color-scheme`。在根节点或展示区域的祖先上设置 `data-theme="dark"`、`data-color-scheme="dark"`、`.dark` 或 `.color-scheme-dark` 可固定暗色，换成对应的 `light` 标记可固定亮色。主题可提供 Halo 的 `--ui-color-*` 或 Hanlo 的 `--heo-card-bg`、`--heo-fontcolor` 等变量，也可直接覆盖卡片变量。
 
-    <th:block th:replace="~{plugin:han-equipment:modules/equipment :: list(groups=${groups})}"></th:block>
-</div>
+```css
+.equipment-showcase {
+    --han-eq-bg: light-dark(#fff, #1b2129);
+    --han-eq-text: light-dark(#182432, #edf2f7);
+    --han-eq-accent: light-dark(#126969, #78d8cd);
+    --han-eq-radius: 12px;
+}
 ```
 
-**不需要修改 `src/css/pages/content-tools.css`。** 其中旧的 `.equipment-item-content-item-*` 选择器不会匹配新卡片，可留待主题后续清理。
+## 模板数据
 
-### 构建与安装顺序
+路由保留 `title`、`_templateId` 和两个按需加载的变量。模板使用分组卡片时直接读取 `groups`，无需额外发起请求。
 
-1. 将 Halo 升级到满足插件要求的版本，停用旧 `equipment` 插件，然后安装本项目构建的 `han-equipment-2.0.0.jar` 并启用。两个插件共享 `/equipments` 路由，不应同时启用。
-2. 在 Halo Console 的“Han 装备”中创建分组，再填写装备信息和参数。
-3. 按以上两处修改主题，执行主题已有的 `pnpm build`，生成并安装新的主题包。
-4. `/equipments` 使用主题外壳和插件卡片。构建后应检查 `templates/equipments.html` 中同样使用 `han-equipment`；插件停用时应显示主题空状态并跳过插件片段。
+| 变量 | 用法 |
+| --- | --- |
+| `groups` | 全量分组，每个 `group.equipments` 包含该组可见装备，`group.status.equipmentCount` 为本次归集数量 |
+| `equipments` | 当前页装备和上下页链接。`?group=资源名` 只筛选这份分页数据，翻页链接会保留筛选 |
 
-如果此前已经接入 `plugin:equipment:...` 或 `/plugins/equipment/...`，需要将插件名称段替换为 `han-equipment`。新的 API 分组是 `equipment.hanserwei.github.io`，不会自动读取旧插件的数据。
+在其他页面可调用 `${hanEquipmentFinder.groupBy()}`，也可使用 `listAll()`、`listBy(group)`、`list(page, size)` 或 `list(page, size, group)`。分组参数使用 `metadata.name`。Console 与公开分组接口返回的计数由 Reconciler 异步维护，写入后可能短暂滞后。
 
-## 新增字段与模板契约
-
-单个装备仍是 `equipment.spec`，详细配置通过有序数组 `attributes` 表达。
+单件装备的业务字段位于 `equipment.spec`。
 
 | 字段 | 类型 / 可选值 | 用途 |
 | --- | --- | --- |
@@ -85,31 +76,26 @@ Hanlo 当前已复用插件卡片。旧版本主题仍将可用性检查、CSS �
 | `cover` | 可选图片地址 | 不填时展示设备类型图标 |
 | `url` | 可选链接 | 产品详情、介绍文章等 |
 | `groupName` | 分组资源名称 | 所属分组 |
+| `priority` | 整数，可缺省 | 组内展示顺序 |
 
-在自定义页面主动查询时使用 `hanEquipmentFinder`，例如 `${hanEquipmentFinder.groupBy()}`。`/equipments` 页面直接使用路由提供的 `groups` 即可。
+Finder 和路由还提供 `equipment.deviceTypeLabel`、`equipment.statusLabel`、`equipment.link` 和 `equipment.cover`。链接和封面仅允许有效的 HTTP(S) 地址或以单个 `/` 开头的站内路径。历史无效值在公开视图中返回 `null`，原始记录保留。自定义模板请按空值隐藏链接或改用图标，使用 `th:text` 转义文本，外链添加 `rel="noopener noreferrer"`。
 
-Finder / 路由返回的 `EquipmentVo` 另提供三个展示属性：
-
-- `equipment.deviceTypeLabel`：中文设备类型。
-- `equipment.statusLabel`：中文状态；未设置时为空字符串。
-- `equipment.link`：可展示的 HTTP(S) 链接或 `/` 开头的站内路径；无效或其他协议返回 `null`。内置模板使用此值，外链带 `noopener noreferrer`。
-
-可复用的模板片段：
+### 可复用的片段
 
 ```html
 <!-- 完整分组列表，含空状态 -->
 <th:block th:replace="~{plugin:han-equipment:modules/equipment :: list(groups=${groups})}"></th:block>
 
-<!-- 单张卡片，需要置于 .equipment-showcase 内，使用同一份 CSS -->
+<!-- 单张卡片，复用上方引入的样式 -->
 <th:block th:replace="~{plugin:han-equipment:modules/card :: card(equipment=${equipment})}"></th:block>
 
 <!-- 单个类型图标 -->
 <th:block th:replace="~{plugin:han-equipment:modules/icon :: icon(type=${equipment.spec.deviceType})}"></th:block>
 ```
 
-## 如果希望由主题独立设计卡片
+## 由主题自行设计卡片
 
-可以继续使用 `groups → group.equipments` 循环，读取以上字段。参数表最小写法如下：
+可以继续使用 `groups → group.equipments` 循环，读取以上字段。下面的参数表保留原始数组顺序。
 
 ```html
 <dl th:if="${not #lists.isEmpty(equipment.spec.attributes)}">
@@ -120,20 +106,8 @@ Finder / 路由返回的 `EquipmentVo` 另提供三个展示属性：
 </dl>
 ```
 
-使用 `th:text` 转义内容，不使用 `th:utext`。参数内容设置 `white-space: pre-line; overflow-wrap: anywhere`，卡片取消原有的固定描述高度、单行截断和绝对定位底栏；通过 `equipment.spec.featured == true` 决定是否跨列。以上处理已包含在推荐的插件卡片中。
+使用 `th:text` 转义内容，不使用 `th:utext`。参数内容设置 `white-space: pre-line; overflow-wrap: anywhere`，卡片取消原有的固定描述高度、单行截断和绝对定位底栏。通过 `equipment.spec.featured == true` 决定是否跨列。以上处理已包含在推荐的插件卡片中。
 
-## 本机配置示例
+## 验收
 
-[desktop.json](examples/desktop.json) 是按本机 `fastfetch --format json` 结果整理的资源示例，显存由 `nvidia-smi` 补充。它不是自动导入任务，也没有写入任何 Halo 实例。
-
-- i9-14900K，24 核心 / 32 线程，最高 6.0 GHz。
-- RTX 3060，12 GB 显存。
-- 系统识别内存 46.79 GiB。fastfetch 无法读取 SMBIOS 内存条信息，未推断内存条型号、频率或标称容量。
-- Colorful iGame Z790D5 FLOW V20 主板。
-- KIOXIA EXCERIA G2 1 TB、TOPMORE Gemini 2 TB NVMe SSD。
-- Mi Monitor，3840 × 2160，约 160 Hz。
-- Arch Linux，niri 26.04 / Wayland。
-
-后台可直接照着填写。若通过资源 API 导入示例，先创建分组，再将 `groupName` 换成该分组的实际 `metadata.name`；显示名称不等于资源名称。
-
-`build/reports/equipment-preview.html` 是测试用实际 Thymeleaf 模板生成的独立预览，可本地打开；其中手机和笔记本是明确标注的填写示例，不代表已识别到你的设备。
+安装主题包后，用访客窗口核对分组顺序、重复参数、换行、链接和无封面图标。分别切换系统和主题的亮暗模式，确认卡片文字与背景都可读。开发时可查看[装备样本](examples/desktop.json)和构建生成的 `build/reports/equipment-preview.html`。真实升级回归的运行方法见 [README](../README.md#真实升级回归)。
