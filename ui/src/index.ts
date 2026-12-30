@@ -16,7 +16,9 @@ export default definePlugin({
         meta: {
           permissions: [viewPermission],
           menu: {
-            name: messages.menu,
+            get name() {
+              return messages.value.menu;
+            },
             group: "content",
             icon: markRaw(IconComputer),
           },

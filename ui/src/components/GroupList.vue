@@ -1,7 +1,9 @@
 <script lang="ts" setup>
+import { deleteGroup, reorderGroups } from "@/api/equipment";
+import { useInvalidateEquipment } from "@/api/queries";
 import { messages as t } from "@/locales";
-import type { EquipmentGroup, EquipmentGroupList } from "@/types";
-import { axiosInstance } from "@halo-dev/api-client";
+import type { EquipmentGroup } from "@/types";
+import { canManageEquipment } from "@/utils/permissions";
 import {
   Dialog,
   IconList,
@@ -15,142 +17,114 @@ import {
   VLoading,
   VStatusDot,
 } from "@halo-dev/components";
-import { useQuery } from "@tanstack/vue-query";
-import { useRouteQuery } from "@vueuse/router";
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { VueDraggable } from "vue-draggable-plus";
 import GroupEditingModal from "./GroupEditingModal.vue";
 
-const props = defineProps<{ canManage: boolean }>();
-const emit = defineEmits<{ select: [group?: string] }>();
-const groups = defineModel<EquipmentGroup[]>("groups", { required: true });
-const selectedGroup = useRouteQuery<string>("equipment-group");
+const props = defineProps<{
+  groups: EquipmentGroup[];
+  selected?: string;
+  loading?: boolean;
+  failed?: boolean;
+}>();
+const emit = defineEmits<{ select: [group: string] }>();
+const invalidate = useInvalidateEquipment();
+const canManage = computed(canManageEquipment);
 const editing = ref(false);
 const current = ref<EquipmentGroup>();
 const saving = ref(false);
-
-const { data, refetch, isLoading } = useQuery({
-  queryKey: ["plugin:han-equipment:groups"],
-  queryFn: async () => {
-    const response = await axiosInstance.get<EquipmentGroupList>(
-      "/apis/console.api.equipment.hanserwei.github.io/v1alpha1/equipmentgroups",
-      { params: { sort: "spec.priority,asc" } },
-    );
-    return response.data;
-  },
-  refetchInterval: (result) =>
-    result?.items.some((item) => item.metadata.deletionTimestamp) ? 1000 : false,
-  refetchOnWindowFocus: false,
-});
-
-function select(name: string) {
-  selectedGroup.value = name;
-  emit("select", name);
-}
-
-watch(
-  data,
-  (result) => {
-    if (!result) return;
-    groups.value = [...result.items];
-    const selected = result.items.find((group) => group.metadata.name === selectedGroup.value);
-    select((selected ?? result.items[0])?.metadata.name ?? "");
-  },
-  { immediate: true },
-);
-
+const pendingOrder = ref<EquipmentGroup[]>();
+const rows = computed(() => pendingOrder.value ?? props.groups);
 const canReorder = computed(
   () =>
-    props.canManage &&
+    canManage.value &&
     !saving.value &&
-    data.value?.total === groups.value.length &&
-    !groups.value.some((group) => group.metadata.deletionTimestamp),
+    !props.failed &&
+    rows.value.length > 1 &&
+    !rows.value.some((group) => group.metadata.deletionTimestamp),
 );
 
-async function reorder() {
-  if (!canReorder.value) return;
+async function reorder(ordered: EquipmentGroup[]) {
+  if (!canReorder.value || !canManageEquipment()) return;
   saving.value = true;
+  pendingOrder.value = ordered;
   try {
-    await Promise.all(
-      groups.value.map((group, priority) =>
-        axiosInstance.put(
-          `/apis/equipment.hanserwei.github.io/v1alpha1/equipmentgroups/${group.metadata.name}`,
-          { ...group, spec: { ...group.spec, priority } },
-        ),
-      ),
-    );
+    await reorderGroups(ordered);
   } catch {
-    Toast.error(t.saveFailed);
+    Toast.error(t.value.reorderFailed);
   } finally {
-    const result = await refetch();
-    if (result.data) groups.value = [...result.data.items];
+    await invalidate("groups");
+    pendingOrder.value = undefined;
     saving.value = false;
   }
 }
 
 function remove(group: EquipmentGroup) {
-  if (!props.canManage || group.metadata.deletionTimestamp) return;
+  if (!canManage.value || saving.value || group.metadata.deletionTimestamp) return;
   Dialog.warning({
-    title: t.group.confirm,
-    description: t.group.warning,
+    title: t.value.group.confirm,
+    description: t.value.group.warning,
     confirmType: "danger",
     onConfirm: async () => {
-      await axiosInstance.delete(
-        `/apis/console.api.equipment.hanserwei.github.io/v1alpha1/equipmentgroups/${group.metadata.name}`,
-      );
-      await refetch();
+      if (!canManageEquipment() || saving.value || group.metadata.deletionTimestamp) return;
+      saving.value = true;
+      try {
+        await deleteGroup(group.metadata.name);
+      } catch {
+        Toast.error(t.value.saveFailed);
+      } finally {
+        await invalidate("groups");
+        saving.value = false;
+      }
     },
   });
 }
 
 function edit(group?: EquipmentGroup) {
-  if (!props.canManage || group?.metadata.deletionTimestamp) return;
+  if (!canManage.value || saving.value || group?.metadata.deletionTimestamp) return;
   current.value = group;
   editing.value = true;
 }
-
-defineExpose({ refetch });
 </script>
 
 <template>
   <GroupEditingModal
     v-if="canManage && editing"
     :group="current"
-    @close="
-      editing = false;
-      refetch();
-    "
+    @saved="invalidate('groups')"
+    @close="editing = false"
   />
   <VCard flush :title="t.group.title">
-    <VLoading v-if="isLoading" />
-    <VEmpty v-else-if="!groups.length" :message="t.group.refresh" :title="t.group.empty">
+    <VLoading v-if="loading" />
+    <VEmpty v-else-if="failed || !groups.length" :title="failed ? t.queryFailed : t.group.empty">
       <template #actions>
-        <VButton size="sm" @click="refetch()">{{ t.refresh }}</VButton>
+        <VButton size="sm" @click="invalidate('groups')">{{ t.refresh }}</VButton>
       </template>
     </VEmpty>
     <div v-else class=":uno: w-full overflow-x-auto">
-      <table class=":uno: w-full border-spacing-0">
+      <table class=":uno: w-full border-spacing-0" :aria-label="t.group.title">
         <VueDraggable
-          v-model="groups"
+          :model-value="rows"
           :disabled="!canReorder"
           class=":uno: divide-y divide-border"
           handle=".equipment-group-handle"
           tag="tbody"
-          @update="reorder"
+          :animation="150"
+          @update:model-value="reorder"
         >
           <VEntity
-            v-for="group in groups"
+            v-for="group in rows"
             :key="group.metadata.name"
-            :is-selected="selectedGroup === group.metadata.name"
-            class="group"
-            @click="select(group.metadata.name)"
+            :is-selected="selected === group.metadata.name"
+            class=":uno: cursor-pointer"
+            tabindex="0"
+            @click="emit('select', group.metadata.name)"
+            @keydown.enter.self="emit('select', group.metadata.name)"
           >
-            <template v-if="canReorder" #prepend>
-              <div
-                class=":uno: equipment-group-handle absolute inset-y-0 left-0 hidden w-3.5 cursor-move items-center bg-surface-muted transition-all group-hover:flex hover:bg-surface-hover"
-              >
-                <IconList class=":uno: size-3.5" />
-              </div>
+            <template v-if="canReorder" #checkbox>
+              <span class="equipment-group-handle" :title="t.reorder" @click.stop>
+                <IconList />
+              </span>
             </template>
             <template #start>
               <VEntityField
@@ -162,15 +136,26 @@ defineExpose({ refetch });
               <VStatusDot :label="t.deleting" color="warning" animate />
             </template>
             <template v-if="canManage && !group.metadata.deletionTimestamp" #dropdownItems>
-              <VDropdownItem @click="edit(group)">{{ t.edit }}</VDropdownItem>
-              <VDropdownItem type="danger" @click="remove(group)">{{ t.remove }}</VDropdownItem>
+              <VDropdownItem :disabled="saving" @click="edit(group)">{{ t.edit }}</VDropdownItem>
+              <VDropdownItem :disabled="saving" type="danger" @click="remove(group)">{{
+                t.remove
+              }}</VDropdownItem>
             </template>
           </VEntity>
         </VueDraggable>
       </table>
     </div>
-    <template v-if="canManage && !isLoading" #footer>
-      <VButton block color="primary" @click="edit()">{{ t.group.create }}</VButton>
+    <template v-if="canManage && !loading" #footer>
+      <VButton block :disabled="saving" @click="edit()">{{ t.group.create }}</VButton>
     </template>
   </VCard>
 </template>
+
+<style scoped>
+.equipment-group-handle {
+  display: inline-flex;
+  color: var(--ui-color-foreground-muted);
+  cursor: grab;
+  touch-action: none;
+}
+</style>

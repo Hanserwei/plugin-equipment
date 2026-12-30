@@ -1,0 +1,14 @@
+/* Keep native FormKit inputs readable when the host has not applied its field theme. */
+:is(#equipment-form, #equipment-group-form)
+  .formkit-inner:not(.bg-surface)
+  > .formkit-input:is([type="text"], select, textarea) {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  background-color: var(--ui-color-surface);
+  border: 1px solid var(--ui-color-input);
+  border-radius: var(--ui-radius);
+  color: var(--ui-color-foreground);
+  font: inherit;
+  padding: 6px var(--ui-control-padding-x-md);
+}

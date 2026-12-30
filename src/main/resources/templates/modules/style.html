@@ -1,1 +1,5 @@
-<link rel="stylesheet" th:href="@{/plugins/han-equipment/assets/static/equipment.css?v={version}(version=${plugin.version})}" />
+<link
+    xmlns:th="http://www.thymeleaf.org"
+    rel="stylesheet"
+    th:href="|/plugins/han-equipment/assets/static/equipment.css${plugin?.version != null ? '?v=' + plugin.version : ''}|"
+/>

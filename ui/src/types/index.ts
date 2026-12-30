@@ -48,7 +48,7 @@ export interface EquipmentGroup {
   status?: EquipmentGroupStatus;
 }
 
-interface ListResult<T> {
+export interface ListResult<T> {
   page: number;
   size: number;
   total: number;

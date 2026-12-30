@@ -1,460 +1,496 @@
 <script lang="ts" setup>
-import LazyImage from "@/components/LazyImage.vue";
+import {
+  deleteEquipment,
+  moveEquipment,
+  reorderEquipment,
+  writeBatch,
+  type EquipmentQuery,
+} from "@/api/equipment";
+import { useEquipmentPage, useGroups, useInvalidateEquipment } from "@/api/queries";
+import EquipmentActions from "@/components/EquipmentActions.vue";
 import EquipmentEditingModal from "@/components/EquipmentEditingModal.vue";
 import EquipmentTypeIcon from "@/components/EquipmentTypeIcon.vue";
-import { deviceTypeLabel } from "@/utils/equipment";
-import type { Equipment, EquipmentGroup, EquipmentSpec, EquipmentList } from "@/types";
-import { axiosInstance } from "@halo-dev/api-client";
+import GroupList from "@/components/GroupList.vue";
+import LazyImage from "@/components/LazyImage.vue";
+import { messages as t } from "@/locales";
+import type { DeviceType, Equipment, EquipmentGroup, EquipmentStatus } from "@/types";
+import { deviceTypeLabel, deviceTypeOptions, statusOptions } from "@/utils/equipment";
+import { canManageEquipment } from "@/utils/permissions";
 import {
   Dialog,
-  IconAddCircle,
   IconArrowLeft,
   IconArrowRight,
-  IconCheckboxFill,
   IconComputer,
+  IconList,
   Toast,
   VButton,
   VCard,
   VDropdown,
   VDropdownItem,
   VEmpty,
+  VFilterBar,
+  VFilterDropdown,
   VLoading,
   VPageHeader,
   VPagination,
   VSpace,
 } from "@halo-dev/components";
-import { utils, type AttachmentLike } from "@halo-dev/ui-shared";
-import { useQuery } from "@tanstack/vue-query";
-import { messages as t } from "@/locales";
-import { canManageEquipment } from "@/utils/permissions";
-import { computed, ref, useTemplateRef, watch } from "vue";
-import GroupList from "../components/GroupList.vue";
+import { useRouteQuery } from "@vueuse/router";
+import { computed, ref, watch } from "vue";
 import { VueDraggable } from "vue-draggable-plus";
 
-const canManage = computed(canManageEquipment);
-const groups = ref<EquipmentGroup[]>([]);
-const groupListRef = useTemplateRef("groupListRef");
-const selectedGroup = ref<string>();
-const selectedEquipment = ref<Equipment>();
-const selectedEquipmentNames = ref<string[]>([]);
-const editingModal = ref(false);
-const attachmentModal = ref(false);
-const saving = ref(false);
+const invalidate = useInvalidateEquipment();
+const requestedGroup = useRouteQuery<string>("equipment-group", "");
+const { data: groups, isLoading: groupsLoading, isError: groupsFailed } = useGroups();
+const activeGroup = computed(
+  () =>
+    groups.value?.find((group) => group.metadata.name === requestedGroup.value) ??
+    groups.value?.find((group) => !group.metadata.deletionTimestamp) ??
+    groups.value?.[0],
+);
+const groupName = computed(() => activeGroup.value?.metadata.name ?? "");
+watch(groupName, (name) => {
+  requestedGroup.value = name;
+});
+
 const page = ref(1);
 const size = ref(20);
 const keyword = ref("");
-const equipments = ref<Equipment[]>([]);
-const api = "/apis/equipment.hanserwei.github.io/v1alpha1/equipments";
-
-const { data, isLoading, refetch } = useQuery({
-  queryKey: ["plugin:han-equipment:data", page, size, keyword, selectedGroup],
-  enabled: computed(() => !!selectedGroup.value),
-  queryFn: async () => {
-    const response = await axiosInstance.get<EquipmentList>(
-      "/apis/console.api.equipment.hanserwei.github.io/v1alpha1/equipments",
-      {
-        params: {
-          page: page.value,
-          size: size.value,
-          keyword: keyword.value,
-          group: selectedGroup.value,
-          sort: "spec.priority,asc",
-        },
-      },
-    );
-    return response.data;
-  },
-  refetchInterval: (result) =>
-    result?.items.some((item) => item.metadata.deletionTimestamp) ? 1000 : false,
-  refetchOnWindowFocus: false,
-});
-
-watch(
-  data,
-  (result) => {
-    equipments.value = [...(result?.items ?? [])];
-    selectedEquipmentNames.value = [];
-  },
-  { immediate: true },
+const deviceType = ref<DeviceType>();
+const status = ref<EquipmentStatus>();
+const featured = ref<boolean>();
+const filtered = computed(
+  () =>
+    !!keyword.value.trim() || !!deviceType.value || !!status.value || featured.value !== undefined,
 );
-watch([selectedGroup, keyword, size], () => {
-  page.value = 1;
-});
+const params = computed<EquipmentQuery>(() => ({
+  group: groupName.value,
+  page: page.value,
+  size: size.value,
+  keyword: keyword.value.trim() || undefined,
+  deviceType: deviceType.value,
+  status: status.value,
+  featured: featured.value,
+}));
 
+// Change the page before Vue Query observes the new key, including when clearing several filters.
+watch(
+  [groupName, keyword, deviceType, status, featured, size],
+  () => {
+    page.value = 1;
+  },
+  { flush: "sync" },
+);
+const { data, isLoading, isFetching, isError } = useEquipmentPage(params);
+const pendingOrder = ref<Equipment[]>();
+const items = computed(() => pendingOrder.value ?? data.value?.items ?? []);
 const editable = computed(
   () =>
-    canManage.value &&
-    groups.value.some(
-      (group) => group.metadata.name === selectedGroup.value && !group.metadata.deletionTimestamp,
-    ),
+    canManageEquipment() &&
+    !!activeGroup.value &&
+    !groupsFailed.value &&
+    !activeGroup.value.metadata.deletionTimestamp,
 );
-const selectable = computed(() =>
-  equipments.value.filter((item) => !item.metadata.deletionTimestamp),
+const busy = ref(false);
+const editing = ref(false);
+const current = ref<Equipment>();
+const selected = ref<string[]>([]);
+const selectable = computed(() => items.value.filter((item) => !item.metadata.deletionTimestamp));
+const selection = computed(() =>
+  selectable.value.filter((item) => selected.value.includes(item.metadata.name)),
+);
+const destinations = computed(() =>
+  groups.value?.filter(
+    (group) => group.metadata.name !== groupName.value && !group.metadata.deletionTimestamp,
+  ),
 );
 const checkedAll = computed({
-  get: () =>
-    !!selectable.value.length && selectedEquipmentNames.value.length === selectable.value.length,
+  get: () => !!selectable.value.length && selection.value.length === selectable.value.length,
   set: (checked) => {
-    selectedEquipmentNames.value = checked
-      ? selectable.value.map((item) => item.metadata.name)
-      : [];
+    selected.value = checked ? selectable.value.map((item) => item.metadata.name) : [];
   },
 });
 const canReorder = computed(
   () =>
     editable.value &&
-    !saving.value &&
-    !keyword.value &&
-    data.value?.total === selectable.value.length,
+    !busy.value &&
+    !isFetching.value &&
+    !filtered.value &&
+    !selected.value.length &&
+    items.value.length > 1 &&
+    items.value.length === selectable.value.length,
 );
 
-function handleOpenEditingModal(item?: Equipment) {
-  if (!editable.value || item?.metadata.deletionTimestamp) return;
-  selectedEquipment.value = item;
-  editingModal.value = true;
-}
-
-function navigate(step: number) {
-  const items = selectable.value;
-  const index = items.findIndex(
-    (item) => item.metadata.name === selectedEquipment.value?.metadata.name,
+watch(params, () => {
+  selected.value = [];
+  pendingOrder.value = undefined;
+  editing.value = false;
+});
+watch(data, (result) => {
+  if (!result) return;
+  const last = Math.max(1, Math.ceil(result.total / size.value));
+  if (page.value > last) page.value = last;
+  selected.value = selected.value.filter((name) =>
+    result.items.some((item) => item.metadata.name === name && !item.metadata.deletionTimestamp),
   );
-  const next = items[index + step];
-  if (next || step < 0) selectedEquipment.value = next;
+});
+
+function edit(item?: Equipment) {
+  if (!editable.value || busy.value || item?.metadata.deletionTimestamp || !canManageEquipment())
+    return;
+  current.value = item;
+  editing.value = true;
 }
 
-async function pageRefetch() {
-  selectedEquipmentNames.value = [];
-  await Promise.all([groupListRef.value?.refetch(), refetch()]);
+const currentIndex = computed(() =>
+  selectable.value.findIndex((item) => item.metadata.name === current.value?.metadata.name),
+);
+
+function saved() {
+  selected.value = [];
+  return invalidate(current.value ? "items" : "all");
 }
 
-function handleDeleteInBatch() {
-  if (!editable.value) return;
-  const names = [...selectedEquipmentNames.value];
+async function runBatch(
+  rows: Equipment[],
+  write: (item: Equipment) => Promise<unknown>,
+  message?: string,
+) {
+  if (
+    !editable.value ||
+    !canManageEquipment() ||
+    busy.value ||
+    !rows.length ||
+    rows.some((item) => item.spec.groupName !== groupName.value)
+  )
+    return;
+  busy.value = true;
+  try {
+    const failed = await writeBatch(rows, write);
+    if (failed) Toast.error(t.value.list.batchFailed(failed, rows.length));
+    else if (message) Toast.success(message);
+  } finally {
+    selected.value = [];
+    await invalidate();
+    busy.value = false;
+  }
+}
+
+function remove() {
+  if (!editable.value || !selection.value.length) return;
+  const rows = selection.value;
   Dialog.warning({
-    title: t.list.confirm,
-    description: t.list.warning,
+    title: t.value.list.confirm,
+    description: t.value.list.warning,
     confirmType: "danger",
-    onConfirm: async () => {
-      try {
-        await Promise.all(names.map((name) => axiosInstance.delete(`${api}/${name}`)));
-      } finally {
-        await pageRefetch();
-      }
-    },
+    onConfirm: () => runBatch(rows, (item) => deleteEquipment(item.metadata.name)),
   });
 }
 
-async function handleMoveInBatch(group: EquipmentGroup) {
-  if (!editable.value || group.metadata.deletionTimestamp) return;
-  try {
-    const patch = [{ op: "add", path: "/spec/groupName", value: group.metadata.name }];
-    await Promise.all(
-      selectedEquipmentNames.value.map((name) =>
-        axiosInstance.patch(`${api}/${name}`, patch, {
-          headers: { "Content-Type": "application/json-patch+json" },
-        }),
-      ),
-    );
-    Toast.success(t.list.moved);
-  } finally {
-    await pageRefetch();
-  }
+function move(group: EquipmentGroup) {
+  if (group.metadata.deletionTimestamp || group.metadata.name === groupName.value) return;
+  return runBatch(
+    selection.value,
+    (item) => moveEquipment(item, group.metadata.name),
+    t.value.list.moved,
+  );
 }
 
-async function onAttachmentsSelect(attachments: AttachmentLike[]) {
-  if (!editable.value || !attachments.length) return;
-  const groupName = selectedGroup.value;
-  if (!groupName) return;
-  const specs: EquipmentSpec[] = [];
-  for (const attachment of attachments) {
-    const image = utils.attachment.convertToSimple(attachment);
-    if (!image?.url || !image.mediaType?.startsWith("image/")) {
-      Toast.error(t.list.imagesOnly);
-      return;
-    }
-    const name = image.alt || image.url.split("/").pop() || t.title;
-    specs.push({
-      groupName,
-      displayName: name.replace(/\.[^/.]+$/, "") || name,
-      cover: image.url,
-    });
-  }
+async function reorder(ordered: Equipment[]) {
+  if (!canReorder.value || !canManageEquipment() || !data.value) return;
+  busy.value = true;
+  pendingOrder.value = ordered;
   try {
-    await Promise.all(
-      specs.map((spec) =>
-        axiosInstance.post<Equipment>(api, {
-          metadata: { name: "", generateName: "equipment-" },
-          spec,
-          kind: "Equipment",
-          apiVersion: "equipment.hanserwei.github.io/v1alpha1",
-        }),
-      ),
-    );
-    Toast.success(t.list.added(specs.length));
-  } finally {
-    await pageRefetch();
-  }
-}
-
-async function handleSaveInBatch() {
-  if (!canReorder.value) return;
-  saving.value = true;
-  try {
-    await Promise.all(
-      equipments.value.map((item, priority) =>
-        axiosInstance.put(`${api}/${item.metadata.name}`, {
-          ...item,
-          spec: { ...item.spec, priority },
-        }),
-      ),
-    );
+    await reorderEquipment(groupName.value, data.value, ordered);
   } catch {
-    Toast.error(t.saveFailed);
+    Toast.error(t.value.reorderFailed);
   } finally {
-    const result = await refetch();
-    equipments.value = [...(result.data?.items ?? [])];
-    saving.value = false;
+    await invalidate("items");
+    pendingOrder.value = undefined;
+    busy.value = false;
   }
 }
 </script>
+
 <template>
   <EquipmentEditingModal
-    v-if="editable && editingModal"
-    :equipment="selectedEquipment"
-    :group="selectedGroup"
-    @close="editingModal = false"
-    @saved="pageRefetch"
+    v-if="editable && editing"
+    :equipment="current"
+    :group="groupName"
+    @close="editing = false"
+    @saved="saved"
   >
-    <template #append-actions>
-      <span @click="navigate(-1)">
-        <IconArrowLeft />
-      </span>
-      <span @click="navigate(1)">
-        <IconArrowRight />
-      </span>
+    <template v-if="current" #append-actions>
+      <VButton
+        variant="ghost"
+        :label="t.list.previous"
+        :disabled="currentIndex <= 0"
+        @click="edit(selectable[currentIndex - 1])"
+      >
+        <template #icon><IconArrowLeft /></template>
+      </VButton>
+      <VButton
+        variant="ghost"
+        :label="t.list.next"
+        :disabled="currentIndex < 0 || currentIndex >= selectable.length - 1"
+        @click="edit(selectable[currentIndex + 1])"
+      >
+        <template #icon><IconArrowRight /></template>
+      </VButton>
     </template>
   </EquipmentEditingModal>
-  <AttachmentSelectorModal
-    v-if="editable"
-    v-model:visible="attachmentModal"
-    :accepts="['image/*']"
-    @select="onAttachmentsSelect"
-  />
   <VPageHeader :title="t.title">
-    <template #icon>
-      <IconComputer />
-    </template>
+    <template #icon><IconComputer /></template>
   </VPageHeader>
-  <div class=":uno: p-4">
-    <div class=":uno: flex flex-col gap-2 lg:flex-row">
-      <div class=":uno: w-full flex-none lg:w-96">
-        <GroupList
-          ref="groupListRef"
-          v-model:groups="groups"
-          :can-manage="canManage"
-          @select="selectedGroup = $event"
-        />
-      </div>
-      <div class=":uno: min-w-0 flex-1 shrink">
-        <VCard>
-          <template #header>
-            <div class=":uno: block w-full bg-surface-subtle px-4 py-3">
-              <div class=":uno: relative flex flex-col items-start sm:flex-row sm:items-center">
-                <div
-                  v-if="editable && selectable.length"
-                  class=":uno: mr-4 hidden items-center sm:flex"
+  <div class="equipment-layout">
+    <aside>
+      <GroupList
+        :groups="groups ?? []"
+        :selected="groupName"
+        :loading="groupsLoading"
+        :failed="groupsFailed"
+        @select="requestedGroup = $event"
+      />
+    </aside>
+    <VCard :title="activeGroup?.spec.displayName ?? t.title">
+      <template v-if="editable && activeGroup" #actions>
+        <EquipmentActions v-model:busy="busy" :group="activeGroup" @create="edit()" />
+      </template>
+      <template v-if="activeGroup" #toolbar>
+        <div class="equipment-toolbar">
+          <input
+            v-if="editable && selectable.length"
+            v-model="checkedAll"
+            :indeterminate="!!selection.length && !checkedAll"
+            type="checkbox"
+            :aria-label="t.list.selectAll"
+            :disabled="busy"
+          />
+          <VSpace v-if="editable && selection.length" wrap>
+            <span class=":uno: text-xs text-foreground-muted">{{
+              t.list.selected(selection.length)
+            }}</span>
+            <VDropdown v-if="destinations?.length">
+              <VButton size="sm" :disabled="busy">{{ t.list.move }}</VButton>
+              <template #popper>
+                <VDropdownItem
+                  v-for="group in destinations"
+                  :key="group.metadata.name"
+                  @click="move(group)"
+                  >{{ group.spec.displayName }}</VDropdownItem
                 >
-                  <input v-model="checkedAll" type="checkbox" :aria-label="t.list.selectAll" />
-                </div>
-                <div class=":uno: w-full flex flex-1 sm:w-auto">
-                  <SearchInput
-                    v-if="!editable || !selectedEquipmentNames.length"
-                    v-model="keyword"
-                  />
-                  <VSpace v-else>
-                    <VButton color="danger" @click="handleDeleteInBatch">{{ t.remove }}</VButton>
-                    <VDropdown>
-                      <VButton color="neutral">{{ t.list.move }}</VButton>
-                      <template #popper>
-                        <template v-for="group in groups" :key="group.metadata.name">
-                          <VDropdownItem
-                            v-if="
-                              group.metadata.name !== selectedGroup &&
-                              !group.metadata.deletionTimestamp
-                            "
-                            @click="handleMoveInBatch(group)"
-                          >
-                            {{ group.spec?.displayName }}
-                          </VDropdownItem>
-                        </template>
-                      </template>
-                    </VDropdown>
-                  </VSpace>
-                </div>
-                <div v-if="editable" class=":uno: mt-4 flex sm:mt-0">
-                  <VDropdown>
-                    <VButton size="xs">{{ t.create }}</VButton>
-                    <template #popper>
-                      <VDropdownItem @click="handleOpenEditingModal()">{{
-                        t.create
-                      }}</VDropdownItem>
-                      <VDropdownItem @click="attachmentModal = true">{{
-                        t.list.photos
-                      }}</VDropdownItem>
-                    </template>
-                  </VDropdown>
-                </div>
-              </div>
-            </div>
-          </template>
-          <VLoading v-if="selectedGroup && isLoading" />
-          <Transition v-else-if="!selectedGroup" appear name="fade">
-            <VEmpty :title="t.group.select"></VEmpty>
-          </Transition>
-          <Transition v-else-if="!equipments.length" appear name="fade">
-            <VEmpty :message="t.list.refresh" :title="t.list.empty">
-              <template #actions>
-                <VSpace>
-                  <VButton @click="refetch()">{{ t.refresh }}</VButton>
-                  <VButton v-if="editable" color="primary" @click="handleOpenEditingModal()">
-                    <template #icon>
-                      <IconAddCircle class=":uno: size-full" />
-                    </template>
-                    {{ t.list.create }}
-                  </VButton>
-                </VSpace>
               </template>
-            </VEmpty>
-          </Transition>
-          <Transition v-else appear name="fade">
-            <VueDraggable
-              v-model="equipments"
-              class=":uno: grid grid-cols-1 mt-2 gap-x-2 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-              :disabled="!canReorder"
-              handle=".drag-element"
-              tag="div"
-              role="list"
-              @update="handleSaveInBatch"
+            </VDropdown>
+            <VButton size="sm" color="danger" :disabled="busy" @click="remove">{{
+              t.remove
+            }}</VButton>
+            <VButton size="sm" variant="ghost" @click="selected = []">{{ t.cancel }}</VButton>
+          </VSpace>
+          <template v-else>
+            <SearchInput v-model="keyword" :placeholder="t.list.keyword" sync />
+            <VFilterBar
+              :has-external-filters="!!keyword"
+              :clear-label="t.list.reset"
+              @clear="keyword = ''"
             >
-              <VCard
-                v-for="equipment in equipments"
-                :key="equipment.metadata.name"
-                flush
-                :hoverable="editable && !equipment.metadata.deletionTimestamp"
-                :class="{
-                  'equipment-selected':
-                    editable && selectedEquipmentNames.includes(equipment.metadata.name),
-                  'equipment-deleting': equipment.metadata.deletionTimestamp,
-                  ':uno: cursor-pointer': editable && !equipment.metadata.deletionTimestamp,
-                  'drag-element': canReorder,
-                }"
-                @click="editable && handleOpenEditingModal(equipment)"
-              >
-                <div class=":uno: group relative bg-surface">
-                  <div
-                    class=":uno: block aspect-16/9 size-full overflow-hidden bg-surface-muted relative"
-                  >
-                    <LazyImage
-                      v-if="equipment.spec.cover"
-                      :key="equipment.metadata.name"
-                      :alt="equipment.spec.displayName"
-                      :src="equipment.spec.cover"
-                      class=":uno: size-full pointer-events-none group-hover:opacity-75"
-                    >
-                      <template #loading>
-                        <div class=":uno: h-full flex justify-center">
-                          <VLoading></VLoading>
-                        </div>
-                      </template>
-                      <template #error>
-                        <div class=":uno: h-full flex items-center justify-center object-cover">
-                          <span class=":uno: text-xs text-danger">{{ t.list.loadFailed }}</span>
-                        </div>
-                      </template>
-                    </LazyImage>
-                    <div
-                      v-else
-                      class=":uno: h-full flex flex-col items-center justify-center gap-2 text-foreground-muted"
-                    >
-                      <EquipmentTypeIcon :type="equipment.spec.deviceType" class=":uno: size-10" />
-                      <span class=":uno: text-xs">{{
-                        deviceTypeLabel(equipment.spec.deviceType)
-                      }}</span>
-                    </div>
-                  </div>
-
-                  <p
-                    v-tooltip="equipment.spec.displayName"
-                    class=":uno: block truncate px-2 py-1 text-center text-xs text-foreground font-medium"
-                  >
-                    {{ equipment.spec.displayName }}
-                  </p>
-                  <p class=":uno: m-0 px-2 pb-2 text-center text-xs text-foreground-muted">
-                    {{
-                      t.list.summary(
-                        equipment.spec.attributes?.length ?? 0,
-                        equipment.spec.featured,
-                      )
-                    }}
-                  </p>
-
-                  <div
-                    v-if="equipment.metadata.deletionTimestamp"
-                    class=":uno: absolute top-1 right-1 text-xs text-danger"
-                  >
-                    {{ t.deleting }}
-                  </div>
-
-                  <div
-                    v-if="editable && !equipment.metadata.deletionTimestamp"
-                    :class="{
-                      ':uno: !flex': selectedEquipmentNames.includes(equipment.metadata.name),
-                    }"
-                    class=":uno: absolute left-0 top-0 hidden h-1/3 w-full cursor-pointer justify-end bg-scrim ease-in-out group-hover:flex"
-                    @click.stop="
-                      selectedEquipmentNames.includes(equipment.metadata.name)
-                        ? selectedEquipmentNames.splice(
-                            selectedEquipmentNames.indexOf(equipment.metadata.name),
-                            1,
-                          )
-                        : selectedEquipmentNames.push(equipment.metadata.name)
-                    "
-                  >
-                    <IconCheckboxFill
-                      :class="{
-                        ':uno: !text-primary': selectedEquipmentNames.includes(
-                          equipment.metadata.name,
-                        ),
-                      }"
-                      class=":uno: hover:text-primary mr-1 mt-1 h-6 w-6 cursor-pointer text-foreground-inverse transition-all"
-                    />
-                  </div>
-                </div>
-              </VCard>
-            </VueDraggable>
-          </Transition>
-
-          <template #footer>
-            <VPagination
-              v-if="data"
-              v-model:page="page"
-              v-model:size="size"
-              :total="data.total"
-              :size-options="[20, 30, 50, 100]"
-            />
+              <VFilterDropdown
+                v-model="deviceType"
+                :label="t.editor.category"
+                :options="deviceTypeOptions"
+              />
+              <VFilterDropdown v-model="status" :label="t.editor.status" :options="statusOptions" />
+              <VFilterDropdown
+                v-model="featured"
+                :label="t.list.featured"
+                :options="[
+                  { value: true, label: t.list.featured },
+                  { value: false, label: t.list.normal },
+                ]"
+              />
+            </VFilterBar>
           </template>
+        </div>
+      </template>
+      <VLoading v-if="groupsLoading || (activeGroup && isLoading)" />
+      <VEmpty v-else-if="!activeGroup" :title="t.group.select" />
+      <VEmpty
+        v-else-if="isError || !items.length"
+        :title="isError ? t.queryFailed : filtered ? t.list.noResults : t.list.empty"
+      >
+        <template #actions>
+          <VButton @click="invalidate('items')">{{ t.refresh }}</VButton>
+        </template>
+      </VEmpty>
+      <VueDraggable
+        v-else
+        :model-value="items"
+        class="equipment-grid"
+        :disabled="!canReorder"
+        handle=".equipment-handle"
+        :animation="150"
+        tag="div"
+        role="list"
+        @update:model-value="reorder"
+      >
+        <VCard
+          v-for="item in items"
+          :key="item.metadata.name"
+          flush
+          role="listitem"
+          class="equipment-tile"
+          :hoverable="editable && !item.metadata.deletionTimestamp"
+          :class="{ 'equipment-selected': editable && selected.includes(item.metadata.name) }"
+        >
+          <div class="equipment-cover">
+            <LazyImage
+              v-if="item.spec.cover"
+              :src="item.spec.cover"
+              :alt="item.spec.displayName"
+              class=":uno: size-full"
+            >
+              <template #loading><VLoading /></template>
+              <template #error
+                ><span class=":uno: text-xs text-danger">{{ t.list.loadFailed }}</span></template
+              >
+            </LazyImage>
+            <EquipmentTypeIcon v-else :type="item.spec.deviceType" class=":uno: size-12" />
+          </div>
+          <div class="equipment-info">
+            <div
+              class=":uno: flex items-center gap-1 justify-between text-xs text-foreground-muted"
+            >
+              <span>{{ deviceTypeLabel(item.spec.deviceType) }}</span>
+              <span v-if="item.metadata.deletionTimestamp" class=":uno: text-danger">{{
+                t.deleting
+              }}</span>
+              <span v-else-if="item.spec.status">{{ t.status[item.spec.status] }}</span>
+            </div>
+            <p
+              class=":uno: truncate my-1 text-sm text-foreground font-medium"
+              :title="item.spec.displayName"
+            >
+              <button
+                v-if="editable && !item.metadata.deletionTimestamp"
+                type="button"
+                class="equipment-edit"
+                :disabled="busy"
+                @click="edit(item)"
+              >
+                {{ item.spec.displayName }}
+              </button>
+              <template v-else>{{ item.spec.displayName }}</template>
+            </p>
+            <span class=":uno: text-xs text-foreground-muted">
+              {{ t.list.summary(item.spec.attributes?.length ?? 0, item.spec.featured) }}
+            </span>
+          </div>
+          <input
+            v-if="editable && !item.metadata.deletionTimestamp"
+            v-model="selected"
+            type="checkbox"
+            :value="item.metadata.name"
+            :aria-label="t.list.select(item.spec.displayName)"
+            class="equipment-check"
+            :disabled="busy"
+          />
+          <span v-if="canReorder" :title="t.reorder" class="equipment-handle"><IconList /></span>
         </VCard>
-      </div>
-    </div>
+      </VueDraggable>
+      <template v-if="data && data.total > 0" #footer>
+        <VPagination
+          v-model:page="page"
+          v-model:size="size"
+          :total="data.total"
+          :size-options="[20, 30, 50, 100]"
+        />
+      </template>
+    </VCard>
   </div>
 </template>
 
 <style scoped>
-.equipment-selected {
-  outline: 2px solid var(--ui-color-primary);
+.equipment-layout {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 16px;
 }
-.equipment-deleting {
-  outline: 1px solid var(--ui-color-danger);
+@media (min-width: 1024px) {
+  .equipment-layout {
+    grid-template-columns: minmax(240px, 22%) minmax(0, 1fr);
+  }
+}
+.equipment-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.equipment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr));
+  gap: 16px;
+}
+.equipment-tile {
+  position: relative;
+  min-width: 0;
+}
+.equipment-cover {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: var(--ui-color-surface-muted);
+  color: var(--ui-color-foreground-muted);
+}
+.equipment-info {
+  padding: 12px;
+}
+.equipment-layout input[type="checkbox"] {
+  border-radius: var(--ui-radius-sm);
+  border-color: var(--ui-color-border-strong);
+  color: var(--ui-color-primary);
+  accent-color: var(--ui-color-primary);
+  cursor: pointer;
+}
+.equipment-layout input[type="checkbox"]:not(:checked, :indeterminate) {
+  background-color: var(--ui-color-surface);
+}
+.equipment-edit {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.equipment-edit::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.equipment-tile:focus-within,
+.equipment-selected {
+  outline: 2px solid var(--ui-color-ring);
+}
+.equipment-check,
+.equipment-handle {
+  position: absolute;
+  top: 8px;
+}
+.equipment-check {
+  left: 8px;
+}
+.equipment-handle {
+  display: inline-flex;
+  right: 8px;
+  padding: 4px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-color-surface);
+  color: var(--ui-color-foreground-secondary);
+  touch-action: none;
+  cursor: grab;
 }
 </style>

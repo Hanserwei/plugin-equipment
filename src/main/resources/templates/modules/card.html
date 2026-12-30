@@ -1,22 +1,23 @@
 <article
     xmlns:th="http://www.thymeleaf.org"
     th:fragment="card(equipment)"
+    th:with="hasCover=${not #strings.isEmpty(equipment.cover)}"
     class="equipment-card"
     th:classappend="${equipment.spec.featured == true ? 'equipment-card--featured' : ''}"
 >
     <div
         class="equipment-card-visual"
-        th:classappend="${#strings.isEmpty(equipment.cover) ? 'equipment-card-visual--icon' : ''}"
+        th:classappend="${!hasCover ? 'equipment-card-visual--icon' : ''}"
     >
         <img
-            th:if="${not #strings.isEmpty(equipment.cover)}"
+            th:if="${hasCover}"
             class="equipment-card-image"
             th:src="${equipment.cover}"
             th:alt="${equipment.spec.displayName}"
             loading="lazy"
             decoding="async"
         />
-        <th:block th:if="${#strings.isEmpty(equipment.cover)}">
+        <th:block th:unless="${hasCover}">
             <th:block
                 th:replace="~{plugin:han-equipment:modules/icon :: icon(type=${equipment.spec.deviceType})}"
             ></th:block>
@@ -51,10 +52,16 @@
                 <dd th:text="${attribute.value}">Intel Core i9-14900K</dd>
             </div>
         </dl>
-        <div class="equipment-card-footer" th:if="${equipment.link != null}">
-            <a class="equipment-card-link" th:href="${equipment.link}" target="_blank" rel="noopener noreferrer">
+        <footer class="equipment-card-footer" th:if="${equipment.link != null}">
+            <a
+                class="equipment-card-link"
+                th:href="${equipment.link}"
+                th:attr="aria-label=|了解更多 · ${equipment.spec.displayName}|"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
                 了解更多 <span aria-hidden="true">↗</span>
             </a>
-        </div>
+        </footer>
     </div>
 </article>

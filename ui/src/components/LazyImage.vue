@@ -1,31 +1,54 @@
 <script lang="ts" setup>
-import { ref, watch } from "vue";
+import { ref, useTemplateRef, watch } from "vue";
 
 const props = defineProps<{ src: string; alt: string }>();
+const image = useTemplateRef<HTMLImageElement>("image");
 const state = ref<"loading" | "ready" | "error">("loading");
+
 watch(
   () => props.src,
-  () => {
-    state.value = "loading";
+  (src) => {
+    state.value = src ? "loading" : "error";
   },
+  { immediate: true },
 );
+
+function finish(event: Event) {
+  // An earlier request can finish after the cover has been replaced.
+  if (event.target === image.value) state.value = event.type === "load" ? "ready" : "error";
+}
 </script>
 
 <template>
-  <div>
-    <div v-if="state === 'loading'" class=":uno: absolute inset-0"><slot name="loading" /></div>
+  <div class="equipment-image">
+    <slot v-if="state === 'loading'" name="loading" />
     <slot v-if="state === 'error'" name="error" />
     <img
       v-else
       :key="src"
+      ref="image"
       :class="{ ':uno: opacity-0': state === 'loading' }"
-      class=":uno: size-full object-cover"
       :src="src"
       :alt="alt"
       loading="lazy"
       decoding="async"
-      @load="state = 'ready'"
-      @error="state = 'error'"
+      @load="finish"
+      @error="finish"
     />
   </div>
 </template>
+
+<style scoped>
+.equipment-image {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.equipment-image img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+</style>

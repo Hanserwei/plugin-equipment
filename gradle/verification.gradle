@@ -47,7 +47,7 @@ tasks.register('verifyPluginArchive') {
                 'logo.svg', 'extensions/settings.yaml', 'extensions/roleTemplate.yaml',
                 'extensions/reverseProxy.yaml', 'templates/equipments.html',
                 'templates/modules/equipment.html', 'templates/modules/card.html',
-                'templates/modules/icon.html', 'templates/modules/style.html', 'static/equipment.css',
+                'templates/modules/icon.html', 'templates/modules/style.html', 'static/equipment.css', 'static/equipment-icons.svg',
                 'io/github/hanserwei/equipment/Equipment.class',
                 'io/github/hanserwei/equipment/EquipmentGroup.class'
             ].each(requireFile)

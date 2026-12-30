@@ -7,10 +7,14 @@ import {
   missingPresetAttributes,
   prepareAttributes,
   statusOptions,
+  validLink,
 } from "@/utils/equipment";
-import { axiosInstance } from "@halo-dev/api-client";
-import { Toast, VSpace, VButton, VModal } from "@halo-dev/components";
+import { equipmentGroup, newEquipment, saveEquipment } from "@/api/equipment";
+import { canManageEquipment } from "@/utils/permissions";
+import { VueDraggable } from "vue-draggable-plus";
+import { IconList, Toast, VSpace, VButton, VModal } from "@halo-dev/components";
 import { cloneDeep } from "lodash-es";
+import "./forms.css";
 import { computed, ref, useTemplateRef, watch } from "vue";
 
 const props = withDefaults(defineProps<{ equipment?: Equipment; group?: string }>(), {
@@ -22,43 +26,51 @@ const emit = defineEmits<{
   (event: "saved", equipment: Equipment): void;
 }>();
 
-const initialFormState: Equipment = {
-  metadata: { name: "", generateName: "equipment-" },
-  spec: {
-    displayName: "",
-    cover: "",
-    deviceType: "desktop",
-    status: "in-use",
-    featured: false,
-    groupName: props.group || "",
-  },
-  kind: "Equipment",
-  apiVersion: "equipment.hanserwei.github.io/v1alpha1",
-};
+const canManage = computed(
+  () => canManageEquipment() && !props.equipment?.metadata.deletionTimestamp,
+);
+
+function initialForm() {
+  return props.equipment
+    ? cloneDeep(props.equipment)
+    : newEquipment({
+        displayName: "",
+        deviceType: "desktop",
+        status: "in-use",
+        featured: false,
+        groupName: props.group ?? "",
+      });
+}
 
 type AttributeRow = EquipmentAttribute & { id: number };
 let rowId = 0;
-const attributes = ref<AttributeRow[]>([]);
-const attributeError = ref("");
-const formState = ref<Equipment>(cloneDeep(initialFormState));
+function attributeRows() {
+  return (props.equipment?.spec.attributes ?? []).map((row) => ({ ...row, id: rowId++ }));
+}
+const attributes = ref<AttributeRow[]>(attributeRows());
+const formError = ref("");
+const errorMessage = useTemplateRef<HTMLParagraphElement>("errorMessage");
+watch(
+  formError,
+  (message) => {
+    if (message) errorMessage.value?.focus();
+  },
+  { flush: "post" },
+);
+const formState = ref<Equipment>(initialForm());
 const isSubmitting = ref(false);
 const modal = useTemplateRef<InstanceType<typeof VModal> | null>("modal");
 const annotationsFormRef = useTemplateRef<AnnotationsForm>("annotationsFormRef");
 const isUpdateMode = computed(() => !!formState.value.metadata.name);
-const modalTitle = computed(() => (isUpdateMode.value ? t.editor.edit : t.editor.create));
-
-watch(
-  () => props.equipment,
-  (equipment) => {
-    formState.value = cloneDeep(equipment || initialFormState);
-    attributes.value = (equipment?.spec.attributes || []).map((attribute) => ({
-      ...attribute,
-      id: rowId++,
-    }));
-    attributeError.value = "";
-  },
-  { immediate: true },
+const modalTitle = computed(() =>
+  isUpdateMode.value ? t.value.editor.edit : t.value.editor.create,
 );
+
+watch([() => props.equipment, () => props.group], () => {
+  formState.value = initialForm();
+  attributes.value = attributeRows();
+  formError.value = "";
+});
 
 function addAttribute() {
   attributes.value.push({ id: rowId++, label: "", value: "" });
@@ -70,7 +82,7 @@ function applyPreset() {
     attributes.value,
   );
   attributes.value.push(...fields.map((field) => ({ ...field, id: rowId++ })));
-  if (!fields.length) Toast.info(t.editor.presetExists);
+  if (!fields.length) Toast.info(t.value.editor.presetExists);
 }
 
 function moveAttribute(index: number, direction: number) {
@@ -81,38 +93,48 @@ function moveAttribute(index: number, direction: number) {
 }
 
 async function handleSaveEquipment() {
-  if (isSubmitting.value) return;
-  attributeError.value = "";
-  let preparedAttributes: EquipmentAttribute[];
-  try {
-    preparedAttributes = prepareAttributes(attributes.value);
-  } catch (error) {
-    attributeError.value = (error as Error).message;
+  if (!canManage.value || isSubmitting.value) return;
+  formError.value = "";
+  const equipment = cloneDeep(formState.value);
+  const { spec } = equipment;
+  if (!spec.displayName?.trim()) {
+    formError.value = t.value.editor.invalidName;
     return;
   }
-  const equipment = cloneDeep(formState.value);
-  equipment.spec.attributes = preparedAttributes;
-  if (!isUpdateMode.value && props.group) equipment.spec.groupName = props.group;
-
+  spec.displayName = spec.displayName.trim();
+  if (!spec.groupName || /\s/.test(spec.groupName)) {
+    formError.value = t.value.editor.invalidGroup;
+    return;
+  }
+  if (!validLink(spec.cover) || !validLink(spec.url)) {
+    formError.value = t.value.editor.invalidLink;
+    return;
+  }
+  if (!spec.deviceType) delete spec.deviceType;
+  if (!spec.status) delete spec.status;
+  try {
+    const rows = prepareAttributes(attributes.value);
+    if (rows.length || props.equipment?.spec.attributes) spec.attributes = rows;
+  } catch (error) {
+    formError.value = (error as Error).message;
+    return;
+  }
   isSubmitting.value = true;
   try {
     const annotations = await readAnnotations(annotationsFormRef.value);
-    if (!annotations || equipment.metadata.name !== formState.value.metadata.name) return;
+    if (
+      !annotations ||
+      !canManageEquipment() ||
+      equipment.metadata.name !== formState.value.metadata.name ||
+      equipment.spec.groupName !== formState.value.spec.groupName
+    )
+      return;
     equipment.metadata.annotations = annotations;
-    const { data } = equipment.metadata.name
-      ? await axiosInstance.put<Equipment>(
-          `/apis/equipment.hanserwei.github.io/v1alpha1/equipments/${equipment.metadata.name}`,
-          equipment,
-        )
-      : await axiosInstance.post<Equipment>(
-          "/apis/equipment.hanserwei.github.io/v1alpha1/equipments",
-          equipment,
-        );
-    emit("saved", data);
+    const saved = await saveEquipment(equipment);
+    emit("saved", saved);
     modal.value?.close();
-  } catch (error) {
-    console.error(error);
-    Toast.error(t.saveFailed);
+  } catch {
+    Toast.error(t.value.saveFailed);
   } finally {
     isSubmitting.value = false;
   }
@@ -120,9 +142,10 @@ async function handleSaveEquipment() {
 </script>
 
 <template>
-  <VModal ref="modal" :title="modalTitle" :width="880" @close="emit('close')">
-    <template #actions><slot name="append-actions" /></template>
+  <VModal v-if="canManage" ref="modal" :title="modalTitle" :width="880" @close="emit('close')">
+    <template #actions><slot v-if="!isSubmitting" name="append-actions" /></template>
     <FormKit
+      :key="formState.metadata.name"
       id="equipment-form"
       v-model="formState.spec"
       name="equipment-form"
@@ -149,9 +172,15 @@ async function handleSaveEquipment() {
             :label="t.editor.category"
             type="select"
             :options="deviceTypeOptions"
-            validation="required"
+            :placeholder="t.editor.unspecified"
           />
-          <FormKit name="status" :label="t.editor.status" type="select" :options="statusOptions" />
+          <FormKit
+            name="status"
+            :label="t.editor.status"
+            type="select"
+            :placeholder="t.editor.unspecified"
+            :options="statusOptions"
+          />
           <FormKit
             name="specification"
             :label="t.editor.specification"
@@ -189,56 +218,77 @@ async function handleSaveEquipment() {
           <p>{{ t.editor.attributesHint }}</p>
         </div>
         <div class="equipment-editor-actions">
-          <VButton size="sm" @click="applyPreset">{{ t.editor.preset }}</VButton>
+          <VButton
+            v-if="formState.spec.deviceType && formState.spec.deviceType !== 'other'"
+            size="sm"
+            @click="applyPreset"
+            >{{ t.editor.preset }}</VButton
+          >
           <VButton size="sm" @click="addAttribute">{{ t.editor.custom }}</VButton>
         </div>
         <p v-if="!attributes.length" class="equipment-editor-empty">
           {{ t.editor.noAttributes }}
         </p>
-        <div
-          v-for="(attribute, index) in attributes"
-          :key="attribute.id"
-          class="equipment-attribute-row"
+        <VueDraggable
+          v-model="attributes"
+          handle=".equipment-attribute-handle"
+          :disabled="isSubmitting || attributes.length < 2"
+          :animation="150"
         >
-          <label>
-            <span class="equipment-editor-sr-only">{{ t.editor.label(index + 1) }}</span>
-            <input v-model="attribute.label" type="text" :placeholder="t.editor.labelHint" />
-          </label>
-          <label>
-            <span class="equipment-editor-sr-only">{{ t.editor.value(index + 1) }}</span>
-            <textarea v-model="attribute.value" rows="2" :placeholder="t.editor.valueHint" />
-          </label>
-          <div class="equipment-attribute-actions">
-            <button
-              type="button"
-              :disabled="index === 0"
-              :aria-label="t.editor.action(t.editor.up, index + 1)"
-              :title="t.editor.up"
-              @click="moveAttribute(index, -1)"
-            >
-              ↑
-            </button>
-            <button
-              type="button"
-              :disabled="index === attributes.length - 1"
-              :aria-label="t.editor.action(t.editor.down, index + 1)"
-              :title="t.editor.down"
-              @click="moveAttribute(index, 1)"
-            >
-              ↓
-            </button>
-            <button
-              type="button"
-              :aria-label="t.editor.action(t.remove, index + 1)"
-              :title="t.remove"
-              @click="attributes.splice(index, 1)"
-            >
-              {{ t.remove }}
-            </button>
+          <div
+            v-for="(attribute, index) in attributes"
+            :key="attribute.id"
+            class="equipment-attribute-row"
+          >
+            <span class="equipment-attribute-handle" :title="t.reorder">
+              <IconList />
+            </span>
+            <label>
+              <span class="equipment-editor-sr-only">{{ t.editor.label(index + 1) }}</span>
+              <input v-model="attribute.label" type="text" :placeholder="t.editor.labelHint" />
+            </label>
+            <label>
+              <span class="equipment-editor-sr-only">{{ t.editor.value(index + 1) }}</span>
+              <textarea v-model="attribute.value" rows="2" :placeholder="t.editor.valueHint" />
+            </label>
+            <div class="equipment-attribute-actions">
+              <button
+                type="button"
+                :disabled="index === 0"
+                :aria-label="t.editor.action(t.editor.up, index + 1)"
+                :title="t.editor.up"
+                @click="moveAttribute(index, -1)"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                :disabled="index === attributes.length - 1"
+                :aria-label="t.editor.action(t.editor.down, index + 1)"
+                :title="t.editor.down"
+                @click="moveAttribute(index, 1)"
+              >
+                ↓
+              </button>
+              <button
+                type="button"
+                :aria-label="t.editor.action(t.remove, index + 1)"
+                :title="t.remove"
+                @click="attributes.splice(index, 1)"
+              >
+                {{ t.remove }}
+              </button>
+            </div>
           </div>
-        </div>
-        <p v-if="attributeError" class="equipment-editor-error" role="alert">
-          {{ attributeError }}
+        </VueDraggable>
+        <p
+          v-if="formError"
+          ref="errorMessage"
+          tabindex="-1"
+          class="equipment-editor-error"
+          role="alert"
+        >
+          {{ formError }}
         </p>
       </section>
     </FormKit>
@@ -250,7 +300,7 @@ async function handleSaveEquipment() {
         ref="annotationsFormRef"
         :value="formState.metadata.annotations"
         kind="Equipment"
-        group="equipment.hanserwei.github.io"
+        :group="equipmentGroup"
       />
     </details>
     <template #footer>
@@ -268,6 +318,14 @@ async function handleSaveEquipment() {
 </template>
 
 <style scoped>
+.equipment-editor-section:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.equipment-editor-section:first-child .equipment-editor-heading {
+  margin: 0;
+}
 .equipment-editor-section + .equipment-editor-section {
   margin-top: 24px;
   padding-top: 24px;
@@ -278,6 +336,7 @@ async function handleSaveEquipment() {
 }
 .equipment-editor-heading h3 {
   margin: 0;
+  color: var(--ui-color-foreground);
   font-size: 15px;
   font-weight: 600;
 }
@@ -296,7 +355,7 @@ async function handleSaveEquipment() {
 .equipment-editor-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 20px;
+  gap: 16px 20px;
 }
 .equipment-editor-actions {
   display: flex;
@@ -312,10 +371,17 @@ async function handleSaveEquipment() {
 }
 .equipment-attribute-row {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) minmax(0, 2.4fr) auto;
+  grid-template-columns: auto minmax(100px, 1fr) minmax(0, 2.4fr) auto;
   align-items: start;
   gap: 10px;
   margin-bottom: 10px;
+}
+.equipment-attribute-handle {
+  display: inline-flex;
+  color: var(--ui-color-foreground-muted);
+  cursor: grab;
+  touch-action: none;
+  padding: 10px 0;
 }
 .equipment-attribute-row label {
   min-width: 0;
@@ -324,8 +390,8 @@ async function handleSaveEquipment() {
 .equipment-attribute-row textarea {
   box-sizing: border-box;
   width: 100%;
-  border: 1px solid var(--ui-color-border-strong);
-  border-radius: 6px;
+  border: 1px solid var(--ui-color-input);
+  border-radius: var(--ui-radius);
   padding: 8px 10px;
   font: inherit;
   font-size: 13px;
@@ -350,14 +416,18 @@ async function handleSaveEquipment() {
 .equipment-attribute-actions button {
   border: 0;
   border-radius: 4px;
-  padding: 4px 6px;
+  padding: 5px 8px;
   background: var(--ui-color-surface-muted);
   color: var(--ui-color-foreground-secondary);
   cursor: pointer;
   font-size: 12px;
 }
+.equipment-attribute-actions button:hover:enabled {
+  background: var(--ui-color-surface-hover);
+  color: var(--ui-color-foreground);
+}
 .equipment-attribute-actions button:disabled {
-  opacity: 0.35;
+  opacity: var(--ui-opacity-disabled);
   cursor: default;
 }
 .equipment-attribute-actions button:focus-visible {
@@ -392,7 +462,7 @@ async function handleSaveEquipment() {
     grid-template-columns: minmax(0, 1fr);
   }
   .equipment-attribute-row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 2fr);
   }
   .equipment-attribute-actions {
     grid-column: 1 / -1;

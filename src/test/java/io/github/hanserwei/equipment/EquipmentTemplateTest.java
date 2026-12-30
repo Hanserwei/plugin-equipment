@@ -32,10 +32,15 @@ class EquipmentTemplateTest {
     }
 
     private String render(List<EquipmentGroupVo> groups) {
+        return render("modules/equipment", groups);
+    }
+
+    private String render(String view, List<EquipmentGroupVo> groups) {
         var resolver = new ClassLoaderTemplateResolver();
         resolver.setPrefix("templates/");
         resolver.setSuffix(".html");
         resolver.setTemplateAliases(Map.of(
+            "plugin:han-equipment:modules/style", "modules/style",
             "plugin:han-equipment:modules/equipment", "modules/equipment",
             "plugin:han-equipment:modules/card", "modules/card",
             "plugin:han-equipment:modules/icon", "modules/icon"
@@ -44,7 +49,9 @@ class EquipmentTemplateTest {
         engine.setTemplateResolver(resolver);
         var context = new Context();
         context.setVariable("groups", groups);
-        return engine.process("modules/equipment", context);
+        context.setVariable("title", "我的装备");
+        context.setVariable("site", Map.of("title", "装备展示预览", "favicon", ""));
+        return engine.process(view, context);
     }
 
     @Test
@@ -92,6 +99,25 @@ class EquipmentTemplateTest {
     }
 
     @Test
+    void sharesTheDeviceSpriteAndFallsBackForMissingOrUnknownTypes() throws Exception {
+        var sprite = Jsoup.parse(Files.readString(Path.of("src/main/resources/static/equipment-icons.svg")));
+        assertThat(sprite.select("symbol").eachAttr("id"))
+            .containsExactlyInAnyOrderElementsOf(Equipment.DEVICE_TYPES);
+        var item = desktop();
+        for (String type : Equipment.DEVICE_TYPES) {
+            item.getSpec().setDeviceType(type);
+            var document = Jsoup.parse(render(List.of(group(List.of(item)))));
+            assertThat(document.select(".equipment-device-icon use").attr("href"))
+                .isEqualTo("/plugins/han-equipment/assets/static/equipment-icons.svg#" + type);
+        }
+        for (String type : new String[] {null, "unknown"}) {
+            item.getSpec().setDeviceType(type);
+            var document = Jsoup.parse(render(List.of(group(List.of(item)))));
+            assertThat(document.select("use").attr("href")).endsWith("#other");
+        }
+    }
+
+    @Test
     void createsPreviewFromRealTemplates() throws Exception {
         var phone = new Equipment.EquipmentSpec();
         phone.setDisplayName("随身手机（示例）");
@@ -111,13 +137,22 @@ class EquipmentTemplateTest {
         laptop.setStatus("standby");
         laptop.setSpecification("出门时的轻装搭档");
         laptop.setAttributes(List.of(attribute("型号", "填写你的笔记本型号"), attribute("内存 / 存储", "按实际配置填写")));
-        String cards = render(List.of(group(List.of(desktop(), EquipmentVo.builder().spec(phone).build(),
-            EquipmentVo.builder().spec(system).build(), EquipmentVo.builder().spec(laptop).build()))));
-        Document preview = Jsoup.parse("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"UTF-8\">"
-            + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>装备展示预览</title>"
-            + "</head><body class=\"equipment-page\"><main class=\"equipment-page-main\">"
-            + "<header class=\"equipment-page-header\"><p>MY EVERYDAY GEAR</p><h1>我的装备</h1>"
-            + "<div>陪伴日常的设备，以及它们背后的配置。</div></header>" + cards + "</main></body></html>");
+        var devices = List.of(desktop(), EquipmentVo.builder().spec(phone).build(),
+            EquipmentVo.builder().spec(system).build(), EquipmentVo.builder().spec(laptop).build());
+        Document preview = Jsoup.parse(render("equipments", List.of(group(List.of()), group(devices))));
+        preview.outputSettings().prettyPrint(false);
+        assertThat(preview.title()).isEqualTo("我的装备 | 装备展示预览");
+        assertThat(preview.select(".equipment-group")).hasSize(1);
+        assertThat(preview.select("link[rel=stylesheet]").attr("href"))
+            .isEqualTo("/plugins/han-equipment/assets/static/equipment.css");
+
+        // Keep the report usable as a local file without a running Halo resource proxy.
+        preview.select("link[rel=stylesheet]").remove();
+        var sprite = Jsoup.parse(Files.readString(Path.of("src/main/resources/static/equipment-icons.svg")));
+        for (var use : preview.select("svg use")) {
+            var symbol = sprite.selectFirst(use.attr("href").substring(use.attr("href").indexOf('#')));
+            use.parent().html(symbol.html());
+        }
         preview.head().appendElement("style").text(Files.readString(Path.of("src/main/resources/static/equipment.css")));
         Path output = Path.of("build/reports/equipment-preview.html");
         Files.createDirectories(output.getParent());

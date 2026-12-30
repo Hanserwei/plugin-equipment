@@ -1,348 +1,325 @@
-/* Shared card styles. All rules are scoped to avoid changing the host theme. */
+/* Public palette. A theme can override any --han-eq-* token at the root or on a fragment. */
+:where(:root) {
+    --han-eq-page: var(--ui-color-background, var(--background-color, var(--heo-background, light-dark(#f6f8fa, #12161c))));
+    --han-eq-bg: var(--ui-color-surface, var(--card-bg, var(--heo-card-bg, light-dark(#fff, #1b2129))));
+    --han-eq-panel: var(--ui-color-surface-muted, var(--secondary-bg, var(--heo-secondbg, light-dark(#edf2f5, #222b35))));
+    --han-eq-text: var(--ui-color-foreground, var(--text-color, var(--heo-fontcolor, light-dark(#182432, #edf2f7))));
+    --han-eq-muted: var(--ui-color-foreground-muted, var(--text-secondary, var(--heo-secondtext, light-dark(#536579, #aebdcd))));
+    --han-eq-border: var(--ui-color-border, var(--border-color, var(--heo-card-border, light-dark(#dce3e9, #35404c))));
+    --han-eq-accent: var(--ui-color-primary, var(--primary-color, var(--heo-main, light-dark(#126969, #78d8cd))));
+    --han-eq-active: var(--ui-color-success, light-dark(#16845f, #67d7a0));
+    --han-eq-standby: var(--ui-color-warning, light-dark(#bb781b, #f3b45a));
+    --han-eq-radius: 16px;
+    --han-eq-gap: 20px;
+    --han-eq-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+    :where(:root) {
+        --han-eq-scheme: dark;
+    }
+}
+:where(.dark, .color-scheme-dark, [data-color-scheme="dark"], [data-theme="dark"]) {
+    --han-eq-scheme: dark;
+}
+:where(.light, .color-scheme-light, [data-color-scheme="light"], [data-theme="light"]) {
+    --han-eq-scheme: light;
+}
+
+/* Only the standalone page owns its background and typography. */
+.equipment-page,
+.equipment-showcase,
+.equipment-card,
+.equipment-device-icon {
+    color-scheme: var(--han-eq-scheme);
+}
+.equipment-page {
+    margin: 0;
+    background: var(--han-eq-page);
+    color: var(--han-eq-text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.equipment-page-main {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: clamp(32px, 6vw, 72px) clamp(16px, 4vw, 48px) 80px;
+}
+.equipment-page-header {
+    margin-bottom: clamp(28px, 4vw, 48px);
+}
+.equipment-page-header > p {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 10px;
+    color: var(--han-eq-accent);
+    font-size: 12px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+}
+.equipment-page-header > p::before {
+    content: "";
+    width: 26px;
+    height: 2px;
+    background: currentColor;
+}
+.equipment-page-header > h1 {
+    margin: 0;
+    font-size: clamp(32px, 5vw, 48px);
+    line-height: 1.3;
+    letter-spacing: -0.03em;
+    overflow-wrap: anywhere;
+}
+.equipment-page-header > div {
+    margin-top: 10px;
+    color: var(--han-eq-muted);
+    font-size: 15px;
+}
+
 .equipment-showcase {
-    --equipment-bg: var(--heo-card-bg, Canvas);
-    --equipment-panel: var(--heo-secondbg, #f5f6f8);
-    --equipment-text: var(--heo-fontcolor, #202735);
-    --equipment-muted: var(--heo-secondtext, #626d7d);
-    --equipment-border: var(--heo-card-border, #e4e8ef);
-    --equipment-accent: var(--heo-main, #4765d5);
-    color: var(--equipment-text);
-    font-family: inherit;
+    container: han-equipment / inline-size;
+}
+.equipment-showcase,
+.equipment-card {
+    color: var(--han-eq-text);
     line-height: 1.6;
-    container-type: inline-size;
+    overflow-wrap: anywhere;
 }
 .equipment-showcase *,
-.equipment-showcase *::before,
-.equipment-showcase *::after {
+.equipment-card,
+.equipment-card * {
     box-sizing: border-box;
 }
 .equipment-showcase .equipment-group + .equipment-group {
-    margin-top: 44px;
+    margin-top: 48px;
 }
 .equipment-showcase .equipment-group-heading {
     display: flex;
-    align-items: center;
+    align-items: baseline;
     justify-content: space-between;
     gap: 16px;
-    margin: 0 0 20px;
+    margin: 0 0 18px;
+    border-top: 1px solid var(--han-eq-border);
+    padding-top: 24px;
 }
 .equipment-showcase .equipment-group-title {
     margin: 0;
-    color: var(--equipment-text);
+    color: var(--han-eq-text);
     font-size: 22px;
-    font-weight: 700;
+    font-weight: 650;
     line-height: 1.4;
 }
 .equipment-showcase .equipment-group-description {
     margin: 6px 0 0;
-    color: var(--equipment-muted);
+    color: var(--han-eq-muted);
     font-size: 14px;
-    overflow-wrap: anywhere;
+    white-space: pre-line;
 }
 .equipment-showcase .equipment-group-count {
     flex-shrink: 0;
-    color: var(--equipment-muted);
-    font-size: 12px;
-    padding: 5px 10px;
-    border: 1px solid var(--equipment-border);
-    border-radius: 8px;
+    color: var(--han-eq-muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
 }
 .equipment-showcase .equipment-grid {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+    gap: var(--han-eq-gap);
     align-items: start;
 }
-.equipment-showcase .equipment-card {
+.equipment-showcase .equipment-empty {
+    margin: 32px 0;
+    padding: 56px 20px;
+    border: 1px dashed var(--han-eq-border);
+    border-radius: var(--han-eq-radius);
+    color: var(--han-eq-muted);
+    text-align: center;
+}
+
+/* The card and icon fragments can also be embedded without the group list. */
+.equipment-card {
     min-width: 0;
     overflow: hidden;
-    background: var(--equipment-bg);
-    border: 1px solid var(--equipment-border);
-    border-radius: 20px;
-    box-shadow: 0 4px 18px rgb(26 37 59 / 4%);
+    background: var(--han-eq-bg);
+    border: 1px solid var(--han-eq-border);
+    border-radius: var(--han-eq-radius);
 }
-.equipment-showcase .equipment-card-visual {
+.equipment-card .equipment-card-visual {
     position: relative;
     display: grid;
     place-items: center;
     min-width: 0;
     height: 210px;
     overflow: hidden;
-    background: var(--equipment-panel);
+    background: var(--han-eq-panel);
 }
-.equipment-showcase .equipment-card-image {
-    display: block;
+.equipment-card .equipment-card-image {
+    position: absolute;
+    inset: 0;
     width: 100%;
     height: 100%;
     margin: 0;
     padding: 18px;
     object-fit: contain;
 }
-.equipment-showcase .equipment-card-visual--icon {
-    height: 145px;
-    background:
-        radial-gradient(
-            ellipse at 30% 20%,
-            color-mix(in srgb, var(--equipment-accent) 10%, transparent),
-            transparent 70%
-        ),
-        var(--equipment-panel);
+.equipment-card .equipment-card-visual--icon {
+    height: 144px;
+    background-image:
+        radial-gradient(color-mix(in srgb, var(--han-eq-accent) 14%, transparent) 0.85px, transparent 1px),
+        linear-gradient(145deg, color-mix(in srgb, var(--han-eq-accent) 6%, transparent), transparent);
+    background-size: 16px 16px, cover;
 }
-.equipment-showcase .equipment-device-icon {
+.equipment-device-icon {
     display: block;
-    width: 58px;
-    height: 58px;
-    color: var(--equipment-accent);
+    width: 56px;
+    height: 56px;
+    color: var(--han-eq-accent);
 }
-.equipment-showcase .equipment-card-featured-label {
+.equipment-card .equipment-card-featured-label {
     position: absolute;
-    top: 16px;
-    left: 16px;
+    top: 14px;
+    left: 14px;
     padding: 4px 9px;
-    border: 1px solid var(--equipment-border);
-    border-radius: 7px;
-    background: var(--equipment-bg);
-    color: var(--equipment-muted);
-    font-size: 11px;
-    letter-spacing: 0.05em;
+    border: 1px solid var(--han-eq-border);
+    border-radius: 6px;
+    background: var(--han-eq-bg);
+    color: var(--han-eq-accent);
+    font-size: 12px;
+    font-weight: 600;
 }
-.equipment-showcase .equipment-card-body {
+.equipment-card .equipment-card-body {
     min-width: 0;
-    padding: 24px;
+    padding: clamp(18px, 4cqi, 24px);
 }
-.equipment-showcase .equipment-card-meta {
+.equipment-card .equipment-card-meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
     font-size: 12px;
 }
-.equipment-showcase .equipment-card-type {
-    color: var(--equipment-accent);
+.equipment-card .equipment-card-type {
+    color: var(--han-eq-accent);
     font-weight: 600;
 }
-.equipment-showcase .equipment-card-status {
+.equipment-card .equipment-card-status {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     margin-left: auto;
-    color: var(--equipment-muted);
+    color: var(--han-eq-muted);
 }
-.equipment-showcase .equipment-card-status::before {
+.equipment-card .equipment-card-status::before {
     content: "";
-    width: 6px;
-    height: 6px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
-    background: #8590a3;
+    background: currentColor;
 }
-.equipment-showcase .equipment-card-status[data-status="in-use"]::before {
-    background: #26a576;
+.equipment-card .equipment-card-status[data-status="in-use"]::before {
+    background: var(--han-eq-active);
 }
-.equipment-showcase .equipment-card-status[data-status="standby"]::before {
-    background: #c88c25;
+.equipment-card .equipment-card-status[data-status="standby"]::before {
+    background: var(--han-eq-standby);
 }
-.equipment-showcase .equipment-card-name {
+.equipment-card .equipment-card-name {
     margin: 0;
-    color: var(--equipment-text);
-    font-size: 22px;
+    color: var(--han-eq-text);
+    font-size: 21px;
     line-height: 1.4;
-    font-weight: 700;
-    letter-spacing: -0.025em;
-    overflow-wrap: anywhere;
+    font-weight: 650;
+    letter-spacing: -0.02em;
 }
-.equipment-showcase .equipment-card-summary {
+.equipment-card .equipment-card-summary,
+.equipment-card .equipment-card-description {
     margin: 8px 0 0;
-    color: var(--equipment-muted);
+    color: var(--han-eq-muted);
     font-size: 14px;
-    overflow-wrap: anywhere;
-}
-.equipment-showcase .equipment-card-description {
-    margin: 16px 0 0;
-    color: var(--equipment-muted);
-    font-size: 14px;
-    line-height: 1.85;
     white-space: pre-line;
-    overflow-wrap: anywhere;
 }
-.equipment-showcase .equipment-card-specs {
+.equipment-card .equipment-card-description {
+    margin-top: 16px;
+    line-height: 1.8;
+}
+.equipment-card .equipment-card-specs {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 0;
     margin: 22px 0 0;
     padding: 0;
-    border-top: 1px solid var(--equipment-border);
 }
-.equipment-showcase .equipment-card-spec {
+.equipment-card .equipment-card-spec {
     display: grid;
-    grid-template-columns: minmax(0, 85px) minmax(0, 1fr);
-    gap: 14px;
-    padding: 13px 0;
-    border-bottom: 1px solid var(--equipment-border);
+    grid-template-columns: minmax(0, min(32%, 85px)) minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px 0;
+    border-top: 1px solid var(--han-eq-border);
 }
-.equipment-showcase .equipment-card-spec dt {
+.equipment-card .equipment-card-spec dt,
+.equipment-card .equipment-card-spec dd {
     min-width: 0;
     margin: 0;
-    color: var(--equipment-muted);
-    font-size: 12px;
-    font-weight: 400;
-    overflow-wrap: anywhere;
-}
-.equipment-showcase .equipment-card-spec dd {
-    min-width: 0;
-    margin: 0;
-    color: var(--equipment-text);
+    color: var(--han-eq-muted);
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 400;
     white-space: pre-line;
-    overflow-wrap: anywhere;
 }
-.equipment-showcase .equipment-card-footer {
+.equipment-card .equipment-card-spec dd {
+    color: var(--han-eq-text);
+    font-weight: 500;
+}
+.equipment-card .equipment-card-footer {
     display: flex;
     justify-content: flex-end;
-    margin-top: 22px;
+    margin-top: 18px;
 }
-.equipment-showcase .equipment-card-link {
+.equipment-card .equipment-card-link {
     display: inline-flex;
     align-items: center;
-    gap: 14px;
-    padding: 8px 12px;
-    border: 1px solid var(--equipment-border);
-    border-radius: 8px;
-    background: var(--equipment-panel);
-    color: var(--equipment-text);
-    font-size: 12px;
-    line-height: 1.5;
+    gap: 8px;
+    padding: 6px 0;
+    color: var(--han-eq-accent);
+    font-size: 14px;
     text-decoration: none;
 }
-.equipment-showcase .equipment-card-link:hover {
-    border-color: var(--equipment-accent);
-    color: var(--equipment-accent);
+.equipment-card .equipment-card-link:hover {
+    text-decoration: underline;
+    text-underline-offset: 4px;
 }
-.equipment-showcase .equipment-card-link:focus-visible {
-    outline: 2px solid var(--equipment-accent);
+.equipment-card .equipment-card-link:focus-visible {
+    outline: 2px solid var(--han-eq-accent);
     outline-offset: 3px;
 }
-.equipment-showcase .equipment-empty {
-    margin: 32px 0;
-    padding: 60px 24px;
-    border: 1px dashed var(--equipment-border);
-    border-radius: 20px;
-    color: var(--equipment-muted);
-    text-align: center;
-}
-@container (min-width: 680px) {
+@container han-equipment (min-width: 680px) {
     .equipment-showcase .equipment-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .equipment-showcase .equipment-card--featured {
         grid-column: 1 / -1;
         display: grid;
-        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.6fr);
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
     }
-    .equipment-showcase .equipment-card--featured .equipment-card-visual {
+    .equipment-card--featured .equipment-card-visual {
         height: 100%;
         min-height: 280px;
     }
-    .equipment-showcase .equipment-card--featured .equipment-device-icon {
+    .equipment-card--featured .equipment-device-icon {
         width: 96px;
         height: 96px;
     }
-    .equipment-showcase .equipment-card--featured .equipment-card-body {
+    .equipment-card--featured .equipment-card-body {
         padding: 32px;
     }
-    .equipment-showcase .equipment-card--featured .equipment-card-name {
-        font-size: 30px;
+    .equipment-card--featured .equipment-card-name {
+        font-size: 28px;
     }
 }
-@container (min-width: 1060px) {
+@container han-equipment (min-width: 1060px) {
     .equipment-showcase .equipment-grid {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
-    .equipment-showcase .equipment-card--featured .equipment-card-specs {
+    .equipment-card--featured .equipment-card-specs {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         column-gap: 24px;
-    }
-    .equipment-showcase .equipment-card--featured .equipment-card-spec {
-        grid-template-columns: minmax(0, 68px) minmax(0, 1fr);
-    }
-}
-/* Standalone fallback page only. Themes can include the card CSS without this page shell. */
-.equipment-page {
-    margin: 0;
-    background: #f6f7fa;
-    color: #202735;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-    line-height: 1.6;
-}
-.equipment-page-main {
-    max-width: 1240px;
-    margin: 0 auto;
-    padding: 48px 24px 80px;
-}
-.equipment-page-header {
-    margin-bottom: 44px;
-}
-.equipment-page-header > p {
-    margin: 0 0 8px;
-    color: #4765d5;
-    font-size: 12px;
-    letter-spacing: 0.18em;
-}
-.equipment-page-header > h1 {
-    margin: 0;
-    font-size: clamp(30px, 5vw, 48px);
-    line-height: 1.3;
-    letter-spacing: -0.04em;
-}
-.equipment-page-header > div {
-    margin-top: 12px;
-    color: #626d7d;
-    font-size: 15px;
-}
-.dark .equipment-showcase,
-.color-scheme-dark .equipment-showcase,
-[data-color-scheme="dark"] .equipment-showcase,
-[data-theme="dark"] .equipment-showcase {
-    --equipment-bg: var(--heo-card-bg, #20242d);
-    --equipment-panel: var(--heo-secondbg, #272c37);
-    --equipment-text: var(--heo-fontcolor, #eef1f7);
-    --equipment-muted: var(--heo-secondtext, #a8b1c2);
-    --equipment-border: var(--heo-card-border, #363e4e);
-    --equipment-accent: var(--heo-main, #96aaff);
-}
-@media (prefers-color-scheme: dark) {
-    .equipment-page {
-        background: #171b23;
-        color: #eef1f7;
-    }
-    .equipment-page-header > p {
-        color: #96aaff;
-    }
-    .equipment-page-header > div {
-        color: #a8b1c2;
-    }
-    .equipment-page .equipment-showcase {
-        --equipment-bg: #20242d;
-        --equipment-panel: #272c37;
-        --equipment-text: #eef1f7;
-        --equipment-muted: #a8b1c2;
-        --equipment-border: #363e4e;
-        --equipment-accent: #96aaff;
-    }
-}
-@media (max-width: 480px) {
-    .equipment-page-main {
-        padding: 32px 16px 48px;
-    }
-    .equipment-showcase .equipment-card-body {
-        padding: 20px;
-    }
-    .equipment-showcase .equipment-group-heading {
-        align-items: flex-start;
-    }
-    .equipment-showcase .equipment-card-spec {
-        grid-template-columns: minmax(0, 68px) minmax(0, 1fr);
-        gap: 12px;
     }
 }

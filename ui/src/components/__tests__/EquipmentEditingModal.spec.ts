@@ -2,14 +2,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createInput, defaultConfig, plugin } from "@formkit/vue";
 import { defineComponent, h } from "vue";
+import { VueDraggable } from "vue-draggable-plus";
+import { utils } from "@halo-dev/ui-shared";
 import { axiosInstance } from "@halo-dev/api-client";
 import EquipmentEditingModal from "../EquipmentEditingModal.vue";
 import type { Equipment } from "../../types";
 
+vi.mock("@halo-dev/ui-shared", () => ({ utils: { permission: { has: vi.fn(() => true) } } }));
 vi.mock("@halo-dev/api-client", () => ({ axiosInstance: { post: vi.fn(), put: vi.fn() } }));
 vi.mock("@halo-dev/components", async () => {
   const { defineComponent, h } = await import("vue");
   return {
+    getComponentsLocale: () => "zh-CN",
+    IconList: () => h("svg"),
     Toast: { info: vi.fn(), error: vi.fn() },
     VModal: defineComponent({
       setup(_, { slots, expose }) {
@@ -165,5 +170,61 @@ describe("equipment editor with real FormKit", () => {
       (wrapper.get(".equipment-attribute-row textarea").element as HTMLTextAreaElement).value,
     ).toBe("Arch Linux");
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  });
+  it("validates the name and links before calling the API", async () => {
+    open();
+    await settle();
+    await click("保存");
+    expect(axiosInstance.post).not.toHaveBeenCalled();
+    await wrapper.get('input[name="displayName"]').setValue("  ");
+    await click("保存");
+    expect(axiosInstance.post).not.toHaveBeenCalled();
+    await wrapper.get('input[name="displayName"]').setValue("主机");
+    await wrapper.get('input[name="url"]').setValue("javascript:alert(1)");
+    await click("保存");
+    expect(wrapper.get('[role="alert"]').text()).toContain("HTTP(S)");
+    expect(axiosInstance.post).not.toHaveBeenCalled();
+  });
+
+  it("adds missing preset labels once and preserves existing values", async () => {
+    open(equipment("first"));
+    await settle();
+    await click("添加类型预设参数");
+    await click("添加类型预设参数");
+    expect(wrapper.findAll(".equipment-attribute-row")).toHaveLength(8);
+    expect(
+      (wrapper.get(".equipment-attribute-row textarea").element as HTMLTextAreaElement).value,
+    ).toBe("i9-14900K");
+  });
+
+  it("submits the dragged order without transient row IDs and emits one save", async () => {
+    const original = equipment("desktop");
+    open(original);
+    await settle();
+    const draggable = wrapper.getComponent(VueDraggable);
+    expect(draggable.props("handle")).toBe(".equipment-attribute-handle");
+    draggable.vm.$emit("update:modelValue", [...draggable.props("modelValue")].reverse());
+    vi.mocked(axiosInstance.put).mockResolvedValue({ data: original });
+    await click("保存");
+    const body = vi.mocked(axiosInstance.put).mock.calls[0][1] as Equipment;
+    expect(body.spec.attributes).toEqual([...original.spec.attributes!].reverse());
+    expect(wrapper.emitted("saved")).toEqual([[original]]);
+  });
+
+  it("keeps optional legacy values absent and preserves priority", async () => {
+    const original = equipment("old");
+    original.spec = { displayName: "旧设备", groupName: "daily", priority: -3 };
+    open(original);
+    await settle();
+    vi.mocked(axiosInstance.put).mockResolvedValue({ data: original });
+    await click("保存");
+    const body = vi.mocked(axiosInstance.put).mock.calls[0][1] as Equipment;
+    expect(JSON.parse(JSON.stringify(body.spec))).toEqual(original.spec);
+  });
+
+  it("does not mount a write form for a viewer", () => {
+    vi.mocked(utils.permission.has).mockReturnValueOnce(false);
+    open(equipment("desktop"));
+    expect(wrapper.find("form,button").exists()).toBe(false);
   });
 });
