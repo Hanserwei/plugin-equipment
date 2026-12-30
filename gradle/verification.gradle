@@ -1,0 +1,130 @@
+import groovy.json.JsonSlurper
+import java.security.DigestInputStream
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import org.yaml.snakeyaml.LoaderOptions
+import org.yaml.snakeyaml.Yaml
+import org.yaml.snakeyaml.constructor.SafeConstructor
+
+buildscript {
+    repositories { mavenCentral() }
+    dependencies { classpath 'org.yaml:snakeyaml:2.7' }
+}
+
+def releaseVersion = project.version.toString()
+def pluginJar = tasks.named('jar', Jar).flatMap { it.archiveFile }
+def checksum = pluginJar.map { new File(it.asFile.parentFile, it.asFile.name + '.sha256') }
+def bundle = project(':ui').layout.buildDirectory.dir('dist')
+
+tasks.register('verifyPluginArchive') {
+    group = 'verification'
+    description = 'Check packaged Halo contracts, Java entry points and ESM assets and write SHA-256'
+    inputs.file(pluginJar)
+    inputs.dir(bundle)
+    inputs.property('releaseVersion', releaseVersion)
+    outputs.file(checksum)
+    doLast {
+        def jarFile = pluginJar.get().asFile
+        def checksumFile = checksum.get()
+        java.nio.file.Files.deleteIfExists(checksumFile.toPath())
+        if (jarFile.name != "han-equipment-${releaseVersion}.jar") {
+            throw new GradleException("Unexpected archive name: ${jarFile.name}")
+        }
+
+        new ZipFile(jarFile).withCloseable { archive ->
+            def requireFile = { String path ->
+                def entry = archive.getEntry(path)
+                if (entry == null || entry.directory || entry.size == 0) {
+                    throw new GradleException("Missing or empty entry in plugin archive: ${path}")
+                }
+                entry
+            }
+            def readText = { String path ->
+                archive.getInputStream(requireFile(path)).withCloseable { it.getText('UTF-8') }
+            }
+
+            [
+                'logo.svg', 'extensions/settings.yaml', 'extensions/roleTemplate.yaml',
+                'extensions/reverseProxy.yaml', 'templates/equipments.html',
+                'templates/modules/equipment.html', 'templates/modules/card.html',
+                'templates/modules/icon.html', 'templates/modules/style.html', 'static/equipment.css',
+                'io/github/hanserwei/equipment/Equipment.class',
+                'io/github/hanserwei/equipment/EquipmentGroup.class'
+            ].each(requireFile)
+
+            def yaml = new Yaml(new SafeConstructor(new LoaderOptions(allowDuplicateKeys: false)))
+            def manifest = yaml.load(readText('plugin.yaml'))
+            if (manifest.metadata.name != 'han-equipment' || manifest.spec.version != releaseVersion
+                || manifest.spec.requires != '>=2.28.0'
+                || manifest.spec.settingName != 'han-equipment-settings'
+                || manifest.spec.configMapName != 'han-equipment-configmap') {
+                throw new GradleException('Packaged plugin identity, version or settings do not match')
+            }
+
+            def components = readText('META-INF/plugin-components.idx').readLines()
+            ['EquipmentPlugin', 'EquipmentRouter', 'EquipmentPublicEndpoint',
+             'EquipmentConsoleEndpoint', 'finders.impl.EquipmentFinderImpl'].each { suffix ->
+                String name = "io.github.hanserwei.equipment.${suffix}"
+                if (!components.contains(name)) {
+                    throw new GradleException("Missing Halo component: ${name}")
+                }
+                def component = requireFile(name.replace('.', '/') + '.class')
+                archive.getInputStream(component).withCloseable { stream ->
+                    def data = new DataInputStream(stream)
+                    data.skipNBytes(6)
+                    if (data.readUnsignedShort() != 65) {
+                        throw new GradleException("Expected Java 21 bytecode for ${name}")
+                    }
+                }
+            }
+
+            def ui = new JsonSlurper().parseText(readText('ui/ui-plugin.json'))
+            if (ui.format != 'esm' || ui.keySet() != (['format', 'entry', 'style'] as Set)) {
+                throw new GradleException('Invalid Halo ESM manifest')
+            }
+            [entry: '.js', style: '.css'].each { key, extension ->
+                def path = ui[key]
+                if (!(path instanceof String) || !(path ==~ /\.\/(?:[\w-]+\/)*[\w.-]+/)
+                    || path.contains('..') || !path.endsWith(extension)) {
+                    throw new GradleException("Invalid ESM ${key}: ${path}")
+                }
+                requireFile('ui/' + path.substring(2))
+            }
+            // Lazy Vue routes load chunks that are absent from ui-plugin.json.
+            def dist = bundle.get().asFile
+            dist.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+                def relative = dist.toPath().relativize(file.toPath()).toString().replace(File.separator, '/')
+                def entry = requireFile('ui/' + relative)
+                archive.getInputStream(entry).withCloseable { input ->
+                    if (!Arrays.equals(input.bytes, file.bytes)) {
+                        throw new GradleException("Stale UI asset: ${relative}")
+                    }
+                }
+            }
+        }
+
+        def digest = MessageDigest.getInstance('SHA-256')
+        jarFile.withInputStream { input ->
+            new DigestInputStream(input, digest).transferTo(OutputStream.nullOutputStream())
+        }
+        checksumFile.setText("${digest.digest().encodeHex()}  ${jarFile.name}\n", 'UTF-8')
+        logger.lifecycle("Verified ${jarFile.name} and generated SHA-256 checksum")
+    }
+}
+
+tasks.register('verifyReleaseScripts', Exec) {
+    group = 'verification'
+    description = 'Exercise the release tag and manifest checks locally'
+    commandLine 'python3', '-B', '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_*.py'
+}
+
+tasks.register('verifyReleaseMetadata', Exec) {
+    group = 'verification'
+    description = 'Validate the current version against the actual plugin manifest'
+    environment 'RELEASE_TAG', providers.environmentVariable('RELEASE_TAG').orElse("v${releaseVersion}").get()
+    commandLine 'python3', '-B', 'scripts/check-release.py'
+}
+
+tasks.named('check') {
+    dependsOn 'verifyReleaseScripts', 'verifyReleaseMetadata', 'verifyPluginArchive', ':ui:check'
+}

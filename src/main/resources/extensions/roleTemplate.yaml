@@ -1,0 +1,50 @@
+apiVersion: v1alpha1
+kind: Role
+metadata:
+  name: han-equipment-public-apis
+  labels:
+    halo.run/hidden: "true"
+    halo.run/role-template: "true"
+    rbac.authorization.halo.run/aggregate-to-anonymous: "true"
+  annotations:
+    rbac.authorization.halo.run/module: "Han 装备"
+    rbac.authorization.halo.run/display-name: "Han 装备公开查询"
+    rbac.authorization.halo.run/description: "允许访客通过公开 API 查询装备和分组。"
+rules:
+  - apiGroups: ["api.equipment.hanserwei.github.io"]
+    resources: ["equipments", "equipmentgroups"]
+    verbs: ["get", "list"]
+
+---
+apiVersion: v1alpha1
+kind: Role
+metadata:
+  name: role-template-han-equipment-view
+  labels:
+    halo.run/role-template: "true"
+  annotations:
+    rbac.authorization.halo.run/module: "Han 装备"
+    rbac.authorization.halo.run/ui-permissions: '["plugin:han-equipment:view"]'
+    rbac.authorization.halo.run/display-name: "Han 装备查看"
+    rbac.authorization.halo.run/description: "查看控制台中的装备列表、分组和配置。"
+rules:
+  - apiGroups: ["equipment.hanserwei.github.io", "console.api.equipment.hanserwei.github.io"]
+    resources: ["equipments", "equipmentgroups"]
+    verbs: ["get", "list"]
+---
+apiVersion: v1alpha1
+kind: Role
+metadata:
+  name: role-template-han-equipment-manage
+  labels:
+    halo.run/role-template: "true"
+  annotations:
+    rbac.authorization.halo.run/dependencies: '["role-template-han-equipment-view"]'
+    rbac.authorization.halo.run/ui-permissions: '["plugin:han-equipment:manage"]'
+    rbac.authorization.halo.run/module: "Han 装备"
+    rbac.authorization.halo.run/display-name: "Han 装备管理"
+    rbac.authorization.halo.run/description: "新增、编辑、排序和删除装备与分组，删除分组时一并删除组内装备。"
+rules:
+  - apiGroups: ["equipment.hanserwei.github.io", "console.api.equipment.hanserwei.github.io"]
+    resources: ["equipments", "equipmentgroups"]
+    verbs: ["create", "patch", "update", "delete", "deletecollection"]
