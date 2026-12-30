@@ -26,14 +26,27 @@ public class EquipmentPlugin extends BasePlugin {
             indexes.add(IndexSpecs.<Equipment, String>single("spec.displayName", String.class)
                 .indexFunc(item -> Optional.ofNullable(item.getSpec())
                     .map(Equipment.EquipmentSpec::getDisplayName).orElse(null)));
+            indexes.add(IndexSpecs.<Equipment, String>single("spec.deviceType", String.class)
+                .indexFunc(item -> Optional.ofNullable(item.getSpec())
+                    .map(Equipment.EquipmentSpec::getDeviceType).orElse(null)));
+            indexes.add(IndexSpecs.<Equipment, String>single("spec.status", String.class)
+                .indexFunc(item -> Optional.ofNullable(item.getSpec())
+                    .map(Equipment.EquipmentSpec::getStatus).orElse(null)));
+            indexes.add(IndexSpecs.<Equipment, Boolean>single("spec.featured", Boolean.class)
+                .indexFunc(item -> Optional.ofNullable(item.getSpec())
+                    .map(Equipment.EquipmentSpec::getFeatured).orElse(false)));
             indexes.add(IndexSpecs.<Equipment, Integer>single("spec.priority", Integer.class)
                 .indexFunc(item -> Optional.ofNullable(item.getSpec())
                     .map(Equipment.EquipmentSpec::getPriority).orElse(0)));
         });
-        schemeManager.register(EquipmentGroup.class, indexes ->
+        schemeManager.register(EquipmentGroup.class, indexes -> {
+            indexes.add(IndexSpecs.<EquipmentGroup, String>single("spec.displayName", String.class)
+                .indexFunc(group -> Optional.ofNullable(group.getSpec())
+                    .map(EquipmentGroup.EquipmentGroupSpec::getDisplayName).orElse(null)));
             indexes.add(IndexSpecs.<EquipmentGroup, Integer>single("spec.priority", Integer.class)
                 .indexFunc(group -> Optional.ofNullable(group.getSpec())
-                    .map(EquipmentGroup.EquipmentGroupSpec::getPriority).orElse(0))));
+                    .map(EquipmentGroup.EquipmentGroupSpec::getPriority).orElse(0)));
+        });
     }
 
     @Override

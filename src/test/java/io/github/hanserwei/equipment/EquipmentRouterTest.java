@@ -5,6 +5,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import io.github.hanserwei.equipment.finders.EquipmentFinder;
@@ -17,6 +19,7 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.web.reactive.function.server.RenderingResponse;
 import org.springframework.web.reactive.function.server.ServerRequest;
+import org.thymeleaf.context.LazyContextVariable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import run.halo.app.extension.ListResult;
@@ -36,7 +39,7 @@ class EquipmentRouterTest {
         when(finder.list(1, 20, null)).thenReturn(Mono.just(new ListResult<>(1, 20, 0, List.of())));
         var response = render("/equipments");
         assertThat(response.model()).containsEntry("title", "装备").containsEntry("_templateId", "equipments");
-        assertThat(((Mono<?>) response.model().get("groups")).block()).isEqualTo(List.of());
+        assertThat(((LazyContextVariable<?>) response.model().get("groups")).getValue()).isEqualTo(List.of());
         assertThat(page(response).getSize()).isEqualTo(20);
         verify(settings).getSettingValue("base");
     }
@@ -64,6 +67,39 @@ class EquipmentRouterTest {
     }
 
     @Test
+    void onlyLoadsGroupsOnceForTheBundledTemplate() {
+        when(settings.getSettingValue("base")).thenReturn(Mono.empty());
+        var response = render("/equipments");
+        verifyNoInteractions(finder);
+        var groups = (LazyContextVariable<?>) response.model().get("groups");
+        assertThat(groups.getValue()).isEqualTo(List.of());
+        assertThat(groups.getValue()).isEqualTo(List.of());
+        verify(finder).groupBy();
+        verifyNoMoreInteractions(finder);
+    }
+
+    @Test
+    void pageOnlyThemeLoadsOnceWithTheOriginalReactorContextAndEncodedGroup() {
+        when(settings.getSettingValue("base")).thenReturn(Mono.empty());
+        when(finder.list(2, 20, "a&b")).thenReturn(Mono.deferContextual(context -> {
+            assertThat(context.<String>get("locale")).isEqualTo("zh");
+            return Mono.just(new ListResult<>(2, 20, 60, List.of()));
+        }));
+        var response = render("/equipments/page/2?group=a%26b");
+        verifyNoInteractions(finder);
+        var result = page(response);
+        assertThat(result.getNextUrl()).isEqualTo("/equipments/page/3?group=a%26b");
+        assertThat(page(response)).isSameAs(result);
+        verify(finder).list(2, 20, "a&b");
+        verifyNoMoreInteractions(finder);
+    }
+
+    @Test
+    void acceptsNullBase() {
+        assertThat(EquipmentRouter.BaseSettings.from(null)).isEqualTo(EquipmentRouter.BaseSettings.DEFAULT);
+    }
+
+    @Test
     void capsTheConfiguredSizeAtHalosPageLimit() {
         var base = EquipmentRouter.BaseSettings.from(JsonMapper.shared().readTree("""
             {"title":"全部装备","pageSize":1001}
@@ -74,15 +110,16 @@ class EquipmentRouterTest {
     private RenderingResponse render(String path) {
         when(finder.groupBy()).thenReturn(Flux.empty());
         when(templates.resolveTemplateNameOrDefault(any(), eq("equipments"))).thenReturn(Mono.just("equipments"));
-        var exchange = MockServerWebExchange.from(MockServerHttpRequest.get(path));
+        var exchange = MockServerWebExchange.from(MockServerHttpRequest.method(org.springframework.http.HttpMethod.GET, java.net.URI.create(path)));
         var request = ServerRequest.create(exchange, List.of());
         var router = new EquipmentRouter(finder, settings, templates).equipmentRoutes();
-        var response = router.route(request).flatMap(handler -> handler.handle(request)).block();
+        var response = router.route(request).flatMap(handler -> handler.handle(request))
+            .contextWrite(context -> context.put("locale", "zh")).block();
         assertThat(response).isInstanceOf(RenderingResponse.class);
         return (RenderingResponse) response;
     }
 
     private static UrlContextListResult<?> page(RenderingResponse response) {
-        return (UrlContextListResult<?>) ((Mono<?>) response.model().get("equipments")).block();
+        return (UrlContextListResult<?>) ((LazyContextVariable<?>) response.model().get("equipments")).getValue();
     }
 }

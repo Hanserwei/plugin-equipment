@@ -15,6 +15,12 @@ public class EquipmentGroupVo implements ExtensionVoOperator {
     EquipmentGroup.EquipmentGroupStatus status;
     List<EquipmentVo> equipments;
 
+    public static EquipmentGroupVo from(EquipmentGroup group) {
+        var status = group.getStatus();
+        var count = status == null ? null : status.getEquipmentCount();
+        return from(group, count == null ? 0 : count, null);
+    }
+
     public static EquipmentGroupVo from(EquipmentGroup group, int count, List<EquipmentVo> items) {
         return EquipmentGroupVo.builder()
             .metadata(group.getMetadata())

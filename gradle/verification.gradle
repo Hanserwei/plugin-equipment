@@ -63,7 +63,10 @@ tasks.register('verifyPluginArchive') {
 
             def components = readText('META-INF/plugin-components.idx').readLines()
             ['EquipmentPlugin', 'EquipmentRouter', 'EquipmentPublicEndpoint',
-             'EquipmentConsoleEndpoint', 'finders.impl.EquipmentFinderImpl'].each { suffix ->
+             'EquipmentConsoleEndpoint', 'EquipmentGroupEndpoint', 'EquipmentGroupQueryEndpoint',
+             'EquipmentGroupReconciler', 'EquipmentWriteFilter', 'GroupWriteGuard',
+             'service.impl.EquipmentServiceImpl', 'service.impl.EquipmentGroupServiceImpl',
+             'finders.impl.EquipmentPublicQueryServiceImpl', 'finders.impl.EquipmentFinderImpl'].each { suffix ->
                 String name = "io.github.hanserwei.equipment.${suffix}"
                 if (!components.contains(name)) {
                     throw new GradleException("Missing Halo component: ${name}")

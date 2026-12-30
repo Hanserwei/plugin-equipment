@@ -1,7 +1,7 @@
 package io.github.hanserwei.equipment.vo;
 
 import io.github.hanserwei.equipment.Equipment;
-import java.net.URI;
+import io.github.hanserwei.equipment.EquipmentLinks;
 import lombok.Builder;
 import lombok.Value;
 import run.halo.app.extension.ListResult;
@@ -38,20 +38,11 @@ public class EquipmentVo implements ExtensionVoOperator {
     }
 
     public String getLink() {
-        if (spec.getUrl() == null || spec.getUrl().isBlank()) {
-            return null;
-        }
-        String value = spec.getUrl().trim();
-        try {
-            URI uri = URI.create(value);
-            boolean webUrl = ("https".equalsIgnoreCase(uri.getScheme())
-                || "http".equalsIgnoreCase(uri.getScheme())) && uri.getHost() != null;
-            boolean sitePath = uri.getScheme() == null && value.startsWith("/")
-                && !value.startsWith("//");
-            return webUrl || sitePath ? value : null;
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
+        return EquipmentLinks.safe(spec.getUrl());
+    }
+
+    public String getCover() {
+        return EquipmentLinks.safe(spec.getCover());
     }
 
     public static ListResult<EquipmentVo> fromPage(ListResult<Equipment> page) {
@@ -60,9 +51,16 @@ public class EquipmentVo implements ExtensionVoOperator {
     }
 
     public static EquipmentVo from(Equipment equipment) {
+        var spec = equipment.getSpec();
+        if (spec == null) {
+            spec = new Equipment.EquipmentSpec();
+        } else {
+            spec = spec.withUrl(EquipmentLinks.safe(spec.getUrl()))
+                .withCover(EquipmentLinks.safe(spec.getCover()));
+        }
         return EquipmentVo.builder()
             .metadata(equipment.getMetadata())
-            .spec(equipment.getSpec())
+            .spec(spec)
             .build();
     }
 }

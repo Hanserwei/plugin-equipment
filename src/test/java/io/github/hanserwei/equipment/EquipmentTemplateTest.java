@@ -66,8 +66,9 @@ class EquipmentTemplateTest {
         var equipment = desktop();
         equipment.getSpec().getAttributes().getFirst().setValue("<script>alert(1)</script>");
         equipment.getSpec().setUrl("javascript:alert(1)");
+        equipment.getSpec().setCover("data:image/svg+xml,unsafe");
         var document = Jsoup.parse(render(List.of(group(List.of(equipment)))));
-        assertThat(document.select("script, .equipment-card-link")).isEmpty();
+        assertThat(document.select("script, img, .equipment-card-link")).isEmpty();
         assertThat(document.select("dd").first().text()).isEqualTo("<script>alert(1)</script>");
     }
 

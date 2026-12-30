@@ -1,63 +1,74 @@
 package io.github.hanserwei.equipment;
 
 import static org.springdoc.core.fn.builders.parameter.Builder.parameterBuilder;
-import static run.halo.app.extension.index.query.Queries.contains;
+import static org.springdoc.core.fn.builders.schema.Builder.schemaBuilder;
 import static run.halo.app.extension.index.query.Queries.equal;
-import static run.halo.app.extension.index.query.Queries.isNull;
 
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import java.util.List;
+import java.util.Set;
 import org.springdoc.core.fn.builders.operation.Builder;
-import org.springframework.data.domain.Sort;
 import org.springframework.util.StringUtils;
 import org.springframework.web.server.ServerWebExchange;
-import reactor.core.publisher.Mono;
-import run.halo.app.extension.ExtensionUtil;
+import org.springframework.web.server.ServerWebInputException;
 import run.halo.app.extension.ListOptions;
-import run.halo.app.extension.ReactiveExtensionReadClient;
-import run.halo.app.extension.router.SortableRequest;
 
-public class EquipmentQuery extends SortableRequest {
-    public static final Sort EQUIPMENT_ORDER = Sort.by("spec.priority").and(ExtensionUtil.defaultSort());
-    // Keep the existing theme order until the documented ordering change is approved.
-    public static final Sort PUBLIC_GROUP_ORDER =
-        Sort.by(Sort.Direction.DESC, "spec.priority").and(ExtensionUtil.defaultSort());
-
+public final class EquipmentQuery extends EquipmentListQuery {
     public EquipmentQuery(ServerWebExchange exchange) {
         super(exchange);
     }
 
     @Override
+    protected boolean sortable(String field) {
+        return super.sortable(field)
+            || Set.of("spec.groupName", "spec.deviceType", "spec.status", "spec.featured").contains(field);
+    }
+
+    @Override
     public ListOptions toListOptions() {
         var options = ListOptions.builder(super.toListOptions());
-        var keyword = queryParams.getFirst("keyword");
-        if (StringUtils.hasText(keyword)) {
-            options.andQuery(contains("spec.displayName", keyword));
-        }
         var group = queryParams.getFirst("group");
         if (StringUtils.hasText(group)) {
             options.andQuery(equal("spec.groupName", group));
         }
+        filter(options, "deviceType", Equipment.DEVICE_TYPES);
+        filter(options, "status", Equipment.STATUSES);
+        var featured = queryParams.getFirst("featured");
+        if (featured != null) {
+            if (!"true".equalsIgnoreCase(featured) && !"false".equalsIgnoreCase(featured)) {
+                throw new ServerWebInputException("featured must be true or false");
+            }
+            options.andQuery(equal("spec.featured", Boolean.valueOf(featured)));
+        }
         return options.build();
     }
 
-    public static ListOptions visible(ListOptions options) {
-        return ListOptions.builder(options).andQuery(isNull("metadata.deletionTimestamp")).build();
+    private void filter(ListOptions.ListOptionsBuilder options, String field, List<String> allowed) {
+        var value = queryParams.getFirst(field);
+        if (value != null) {
+            if (!allowed.contains(value)) {
+                throw new ServerWebInputException(field + " must be one of " + allowed);
+            }
+            options.andQuery(equal("spec." + field, value));
+        }
     }
 
     public static ListOptions inGroup(String name) {
         return ListOptions.builder().andQuery(equal("spec.groupName", name)).build();
     }
 
-    static Mono<Integer> countForGroup(ReactiveExtensionReadClient client, EquipmentGroup group) {
-        return client.countBy(Equipment.class, visible(inGroup(group.getMetadata().getName())))
-            .map(Math::toIntExact);
-    }
-
     public static void buildParameters(Builder builder) {
-        SortableRequest.buildParameters(builder);
-        builder.parameter(parameterBuilder().in(ParameterIn.QUERY).name("keyword")
-                .description("Equipment display name contains this text").implementation(String.class))
-            .parameter(parameterBuilder().in(ParameterIn.QUERY).name("group")
-                .description("Group resource name").implementation(String.class));
+        EquipmentListQuery.buildParameters(builder);
+        builder.parameter(parameterBuilder().in(ParameterIn.QUERY).name("group")
+                .description("Group resource name").implementation(String.class))
+            .parameter(parameterBuilder().in(ParameterIn.QUERY).name("deviceType")
+                .description("Device category").schema(schemaBuilder().type("string")
+                    .allowableValues(Equipment.DEVICE_TYPES.toArray(String[]::new))))
+            .parameter(parameterBuilder().in(ParameterIn.QUERY).name("status")
+                .description("Usage status").schema(schemaBuilder().type("string")
+                    .allowableValues(Equipment.STATUSES.toArray(String[]::new))))
+            .parameter(parameterBuilder().in(ParameterIn.QUERY).name("featured")
+                .description("Filter by featured flag. Missing flags are false.")
+                .implementation(Boolean.class));
     }
 }

@@ -1,12 +1,19 @@
 # han-equipment
 
-Halo 2.28.1 装备管理与主题展示插件。最低 Halo 版本为 2.28.0。当前为 Phase 1 兼容性预览，版本 `2.1.0-alpha.1`。此版本没有自动数据迁移任务。
+Halo 2.28.1 装备管理与主题展示插件。最低 Halo 版本为 2.28.0。当前为 Phase 2 后端预览，版本 `2.1.0-alpha.1`。
 
 [重写设计与升级注意事项](docs/rewrite-design.md) · [装备资源示例](docs/examples/desktop.json) · [GPL-3.0](LICENSE)
 
+## 升级注意事项
+
+- 启用后，协调器给已有正常分组补齐 Finalizer 和 `status.equipmentCount`。这些写入会更新资源版本，保留原有优先级和业务字段。
+- **从控制台或标准资源 API 删除分组都会异步级联删除组内装备。** 附件库文件不受影响。请先备份数据，并在隔离站点验证。降级前请核查待删除资源和 Finalizer。
+- 控制台、公开 API 与主题默认按优先级升序、创建时间降序、名称升序排列。原来按降序展示分组的主题会改变顺序。
+- 两种列表都支持 `keyword`。装备列表还可组合 `group`、`deviceType`、`status` 和 `featured`，例如 `/apis/api.equipment.hanserwei.github.io/v1alpha1/equipments?group=daily-devices&deviceType=desktop&status=in-use&featured=true`。
+
 ## 本地验证
 
-需要 JDK 21、Node.js 24.15 或更高版本、pnpm 11.25.0 和 Python 3.9 或更高版本。使用仓库内的 Gradle 9.7.1 Wrapper。后端使用 Halo 2.28.0 BOM 和 DevTools 0.9.0，开发目标为 Halo 2.28.1。
+需要 JDK 21、Node.js 24.15 或更高版本、pnpm 11.25.0 和 Python 3.9 或更高版本。使用仓库内的 Gradle 9.7.1 Wrapper。后端使用 Halo 2.28.0 BOM 和 DevTools 0.9.0，开发目标为 Halo 2.28.1。测试使用 JUnit 5.14.5。
 
 ```bash
 cd ui
@@ -35,4 +42,4 @@ RELEASE_TAG=v2.1.0-alpha.1 python3 -B scripts/check-release.py
 <th:block th:replace="~{plugin:han-equipment:modules/equipment :: list(groups=${groups})}"></th:block>
 ```
 
-直接访问静态样式可使用 `/plugins/han-equipment/assets/static/equipment.css`。分组删除仍有级联效果，预览验证请使用隔离站点和脱敏数据。Phase 2 的协调器、额外索引和校验策略目前仅在设计文档中说明。
+直接访问静态样式可使用 `/plugins/han-equipment/assets/static/equipment.css`。`groups` 和 `equipments` 各自在模板首次使用时加载。内置模板只读取 `groups`，分页主题可单独读取 `equipments`。

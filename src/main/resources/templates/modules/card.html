@@ -6,17 +6,17 @@
 >
     <div
         class="equipment-card-visual"
-        th:classappend="${#strings.isEmpty(equipment.spec.cover) ? 'equipment-card-visual--icon' : ''}"
+        th:classappend="${#strings.isEmpty(equipment.cover) ? 'equipment-card-visual--icon' : ''}"
     >
         <img
-            th:if="${not #strings.isEmpty(equipment.spec.cover)}"
+            th:if="${not #strings.isEmpty(equipment.cover)}"
             class="equipment-card-image"
-            th:src="${equipment.spec.cover}"
+            th:src="${equipment.cover}"
             th:alt="${equipment.spec.displayName}"
             loading="lazy"
             decoding="async"
         />
-        <th:block th:if="${#strings.isEmpty(equipment.spec.cover)}">
+        <th:block th:if="${#strings.isEmpty(equipment.cover)}">
             <th:block
                 th:replace="~{plugin:han-equipment:modules/icon :: icon(type=${equipment.spec.deviceType})}"
             ></th:block>

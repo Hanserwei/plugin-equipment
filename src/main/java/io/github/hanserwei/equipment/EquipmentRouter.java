@@ -5,7 +5,9 @@ import static org.springframework.web.reactive.function.server.RouterFunctions.r
 
 import io.github.hanserwei.equipment.finders.EquipmentFinder;
 import io.github.hanserwei.equipment.vo.EquipmentVo;
+import java.time.Duration;
 import java.util.Map;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
@@ -14,7 +16,9 @@ import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.ServerRequest;
 import org.springframework.web.reactive.function.server.ServerResponse;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.thymeleaf.context.LazyContextVariable;
 import reactor.core.publisher.Mono;
+import reactor.util.context.ContextView;
 import run.halo.app.extension.PageRequestImpl;
 import run.halo.app.plugin.ReactiveSettingFetcher;
 import run.halo.app.theme.TemplateNameResolver;
@@ -41,13 +45,24 @@ public class EquipmentRouter {
         return Mono.zip(template, base).flatMap(values -> {
             var view = values.getT1();
             var config = values.getT2();
-            return ServerResponse.ok().render(view, Map.of(
+            return Mono.deferContextual(context -> ServerResponse.ok().render(view, Map.of(
                 "_templateId", view,
                 "title", config.title(),
-                "groups", finder.groupBy().collectList(),
-                "equipments", page(request, config.pageSize())
-            ));
+                "groups", lazy(context, () -> finder.groupBy().collectList()),
+                "equipments", lazy(context, () -> page(request, config.pageSize()))
+            )));
         });
+    }
+
+    // A bare Mono is subscribed by WebFlux while resolving the model, even if unused.
+    // Like Halo's index route, resolve once on the Thymeleaf rendering thread.
+    private static <T> LazyContextVariable<T> lazy(ContextView context, Supplier<Mono<T>> loader) {
+        return new LazyContextVariable<>() {
+            @Override
+            protected T loadValue() {
+                return loader.get().contextWrite(context).block(Duration.ofSeconds(10));
+            }
+        };
     }
 
     private Mono<UrlContextListResult<EquipmentVo>> page(ServerRequest request, int size) {
@@ -73,6 +88,9 @@ public class EquipmentRouter {
         static final BaseSettings DEFAULT = new BaseSettings("装备", 20);
 
         static BaseSettings from(JsonNode base) {
+            if (base == null || !base.isObject()) {
+                return DEFAULT;
+            }
             var title = base.path("title").stringValue("");
             return new BaseSettings(StringUtils.hasText(title) ? title : DEFAULT.title(),
                 parseSize(base.path("pageSize")));
